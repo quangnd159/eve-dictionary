@@ -1,4 +1,4 @@
-"""Shared paths and helpers for the envi-dictionary pipeline."""
+"""Shared paths and helpers for the eve-dictionary pipeline."""
 from __future__ import annotations
 
 import gzip

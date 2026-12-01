@@ -1,7 +1,7 @@
 """Export the canonical dataset to StarDict.
 
-    python scripts/export_stardict.py goldendict   -> dist/goldendict/EnVi-Full/
-    python scripts/export_stardict.py crossink     -> dist/crossink/EnVi/
+    python scripts/export_stardict.py stardict        -> dist/stardict/EVE/       (full: dictzip, .syn, rich HTML)
+    python scripts/export_stardict.py stardict-lite   -> dist/stardict-lite/EVE/  (uncompressed, plain HTML, tiers 1-3)
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import time
 from functools import lru_cache
 
 from common import DATASET, DIST
-from render import CROSSINK, GOLDENDICT, render
+from render import LEAN, RICH, render
 from stardict import write_stardict
 
 DESCRIPTION = (
@@ -25,17 +25,17 @@ DESCRIPTION = (
 )
 
 TARGETS = {
-    "goldendict": dict(profile=GOLDENDICT, max_tier=4, folder="goldendict/EnVi-Full", base="envi-full",
-                       bookname="EnVi Full — Anh-Anh-Việt (Wiktionary + FVDP + CEFR)", compress=True,
+    "stardict": dict(profile=RICH, max_tier=4, folder="stardict/EVE", base="eve",
+                       bookname="EVE - từ điển Anh Anh Việt", compress=True,
                        use_syn=True, use_alias=False),
-    "crossink": dict(profile=CROSSINK, max_tier=3, folder="crossink/EnVi", base="envi",
-                     bookname="EnVi — Anh-Anh-Việt", compress=False, use_syn=False, use_alias=True),
+    "stardict-lite": dict(profile=LEAN, max_tier=3, folder="stardict-lite/EVE", base="eve",
+                     bookname="EVE - từ điển Anh Anh Việt", compress=False, use_syn=False, use_alias=True),
 }
 
 
 def main(target: str):
     t = TARGETS[target]
-    con = sqlite3.connect(DATASET / "envi.sqlite")
+    con = sqlite3.connect(DATASET / "eve.sqlite")
 
     @lru_cache(maxsize=50000)
     def lookup(word):
@@ -73,10 +73,10 @@ def main(target: str):
         synonyms=pairs if t["use_syn"] else (),
         aliases=pairs if t["use_alias"] else (),
         bookname=t["bookname"], description=DESCRIPTION.format(date=time.strftime("%Y-%m-%d")),
-        author="envi-dictionary (compiled from open sources)", compress=t["compress"],
+        author="eve-dictionary (compiled from open sources)", compress=t["compress"],
     )
     print(f"{target}: {stats} -> {out}", file=sys.stderr)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "goldendict")
+    main(sys.argv[1] if len(sys.argv) > 1 else "stardict")

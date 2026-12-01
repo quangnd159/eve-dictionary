@@ -1,8 +1,8 @@
 """Merge all intermediate sources into the canonical dataset.
 
 Outputs
-    dataset/envi.jsonl.gz   one JSON object per headword (see docs/SCHEMA.md)
-    dataset/envi.sqlite     same data, queryable: entries(headword, tier, cefr, zipf, data) + forms(form, lemma, tags)
+    dataset/eve.jsonl.gz   one JSON object per headword (see docs/SCHEMA.md)
+    dataset/eve.sqlite     same data, queryable: entries(headword, tier, cefr, zipf, data) + forms(form, lemma, tags)
 """
 from __future__ import annotations
 
@@ -322,12 +322,12 @@ def main():
         if lemma in byword:
             byword[lemma]["lookup_forms"] = sorted(set(fs))[:60]
 
-    meta = {"_meta": {"name": "envi-dictionary", "version": DATASET_VERSION, "entries": len(out),
+    meta = {"_meta": {"name": "eve-dictionary", "version": DATASET_VERSION, "entries": len(out),
                       "sources": json.load(open(DATASET.parent / "sources" / "SOURCES.json"))}}
-    n = write_jsonl(DATASET / "envi.jsonl.gz", [meta, *out])
-    print(f"dataset: {n - 1:,} entries -> dataset/envi.jsonl.gz", file=sys.stderr)
+    n = write_jsonl(DATASET / "eve.jsonl.gz", [meta, *out])
+    print(f"dataset: {n - 1:,} entries -> dataset/eve.jsonl.gz", file=sys.stderr)
 
-    db = DATASET / "envi.sqlite"
+    db = DATASET / "eve.sqlite"
     if db.exists():
         db.unlink()
     con = sqlite3.connect(db)

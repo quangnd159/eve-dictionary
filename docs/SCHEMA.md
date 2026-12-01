@@ -1,4 +1,4 @@
-# Dataset schema (`dataset/envi.jsonl.gz`, `dataset/envi.sqlite`)
+# Dataset schema (`dataset/eve.jsonl.gz`, `dataset/eve.sqlite`)
 
 ## JSONL
 Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is one headword:

@@ -1,9 +1,9 @@
 """Render canonical entries to HTML articles.
 
 Two profiles:
-  goldendict  rich article: colours, links (bword://), all senses, etymology
-  crossink    lean article for the ESP32 e-reader: only tags its renderer supports
-              (b i u small br p div ol ul li), no CSS, trimmed senses/examples, ASCII-safe badges
+  rich  full article for desktop readers (GoldenDict, KOReader…): inline-styled typography, bword:// links, all senses, etymology
+  lean  article for small e-readers (CrossInk/CrossPoint): only tags its renderer supports
+        (b i u small br p div ol ul li h4), no CSS, trimmed senses/examples
 """
 from __future__ import annotations
 
@@ -15,6 +15,10 @@ from common import VI_POS_LABEL
 
 def esc(s: str) -> str:
     return _esc(s, quote=False)
+
+
+def attr(s: str) -> str:
+    return _esc(s, quote=True)
 
 
 @dataclass(frozen=True)
@@ -35,8 +39,8 @@ class Profile:
     drop_rare_senses: bool
 
 
-GOLDENDICT = Profile("goldendict", True, 60, 2, 220, 40, 3, 8, 40, 40, 20, 12, True, False)
-CROSSINK = Profile("crossink", False, 8, 1, 140, 8, 1, 4, 15, 10, 2, 5, False, True)
+RICH = Profile("rich", True, 60, 2, 220, 40, 3, 8, 40, 40, 20, 12, True, False)
+LEAN = Profile("lean", False, 8, 1, 140, 8, 1, 4, 10, 10, 2, 5, False, True)
 
 RARE = {"obsolete", "archaic", "dated", "rare", "historical"}
 TAG_LABEL = {
@@ -47,26 +51,10 @@ TAG_LABEL = {
 TAG_SKIP = {"comparable", "usually"}
 FORM_LABEL = [("3sg", ""), ("ing", ""), ("past", "past"), ("pp", "pp"), ("plural", "pl."),
               ("comparative", "comp."), ("superlative", "sup.")]
-POS_EN = {"proper noun": "proper noun"}
-
-C_POS = "#8a2be2"
-C_VI = "#b03a00"
-C_MUTED = "#666"
-C_EX = "#2f4f4f"
-C_BADGE = "#0b6e4f"
+FREQ_WORD = {5: "very common", 4: "common", 3: "less common", 2: "rare", 1: "very rare"}
 
 
-def link(word: str, p: Profile) -> str:
-    if p.rich:
-        return f'<a href="bword://{_esc(word, quote=True)}">{esc(word)}</a>'
-    return esc(word)
-
-
-def span(text: str, color: str, p: Profile, extra: str = "") -> str:
-    if p.rich:
-        return f'<span style="color:{color};{extra}">{text}</span>'
-    return text
-
+# ── shared helpers ────────────────────────────────────────────────────────────
 
 def bold_example(ex: dict) -> str:
     text = ex["text"]
@@ -82,44 +70,9 @@ def bold_example(ex: dict) -> str:
     return "".join(out)
 
 
-def tag_str(sense: dict, p: Profile) -> str:
+def tag_list(sense: dict) -> list[str]:
     tags = [TAG_LABEL.get(t, t.replace("-", " ")) for t in sense.get("tags", []) if t not in TAG_SKIP]
-    tags += [t.replace("-", " ") for t in sense.get("topics", [])[:2]]
-    if not tags:
-        return ""
-    return span(f"<i>({esc(', '.join(tags))})</i>", C_MUTED, p) + " "
-
-
-def stars(band: int | None, p: Profile) -> str:
-    if not band:
-        return ""
-    if p.rich:
-        return span("★" * band + "☆" * (5 - band), "#c90", p, "letter-spacing:1px")
-    return f"freq {band}/5"
-
-
-def header(e: dict, p: Profile) -> str:
-    bits = []
-    ipa = e.get("ipa") or {}
-    uk, us = ipa.get("uk"), ipa.get("us")
-    if uk and us and uk == us:
-        bits.append(esc(uk))
-    else:
-        if uk:
-            bits.append(f"UK {esc(uk)}")
-        if us:
-            bits.append(f"US {esc(us)}")
-    c = e.get("cefr")
-    if c:
-        lvl = c["level"]
-        bits.append(span(f"<b>CEFR {lvl}</b>", C_BADGE, p) if p.rich else f"<b>[{lvl}]</b>")
-    f = e.get("frequency") or {}
-    st = stars(f.get("band"), p)
-    if st:
-        bits.append(st)
-    if e.get("hyphenation") and p.rich:
-        bits.append(span(esc(e["hyphenation"]), C_MUTED, p))
-    return " · ".join(bits)
+    return tags + [t.replace("-", " ") for t in sense.get("topics", [])[:2]]
 
 
 def senses_filtered(block: dict, p: Profile) -> list:
@@ -131,7 +84,7 @@ def senses_filtered(block: dict, p: Profile) -> list:
     return ss[: p.max_senses]
 
 
-def render_examples(exs, p: Profile) -> str:
+def examples_kept(exs, p: Profile) -> list[str]:
     out = []
     for ex in exs or []:
         if len(ex["text"]) > p.max_example_len:
@@ -142,157 +95,367 @@ def render_examples(exs, p: Profile) -> str:
         out.append(line)
         if len(out) >= p.max_examples:
             break
-    if not out:
-        return ""
-    if p.rich:
-        return "".join(f'<div style="color:{C_EX};margin-left:1.2em">▸ <i>{x}</i></div>' for x in out)
-    return "".join(f"<br><i>e.g. {x}</i>" for x in out)
+    return out
 
 
-def render_vi_groups(block: dict, p: Profile, compact_label: bool) -> str:
-    groups = block.get("vi") or []
-    if not groups:
-        return ""
-    parts = []
-    n = 0
-    for g in groups:
-        items = []
-        for m in g["meanings"]:
-            if n >= p.max_vi_meanings:
-                break
-            n += 1
-            li = span(esc(m["vi"]), C_VI, p)
-            exs = (m.get("examples") or [])[: p.max_vi_examples]
-            for ex in exs:
-                exl = f"<i>{esc(ex['en'])}</i>" + (f" — {esc(ex['vi'])}" if ex.get("vi") else "")
-                li += (f'<div style="color:{C_EX};margin-left:1em">▸ {exl}</div>' if p.rich else f"<br>{exl}")
-            items.append(f"<li>{li}</li>")
-        if not items:
-            continue
-        label = g.get("pos_vi")
-        lab = ""
-        if label and not compact_label:
-            lab = span(f"<i>{esc(label)}</i>", C_MUTED, p)
-        title = ("🇻🇳 " if p.rich else "") + "<b>Nghĩa tiếng Việt</b>" + (f" ({lab})" if lab else "")
-        parts.append(f"<div>{title}</div><ul>{''.join(items)}</ul>")
-    return "".join(parts)
-
-
-def render_block(block: dict, p: Profile) -> str:
-    pos = block["pos"]
-    vi_pos = VI_POS_LABEL.get(pos, "")
-    head = f"<b>{esc(pos.upper() if not p.rich else pos)}</b>"
-    if vi_pos:
-        head += f" ({esc(vi_pos)})"
-    if p.rich:
-        head = span(f"<i>{head}</i>", C_POS, p, "font-size:110%")
-    if block.get("cefr") and p.rich:
-        head += " " + span(f"<small><b>[{block['cefr']}]</b></small>", C_BADGE, p)
-    elif block.get("cefr"):
-        head += f" [{block['cefr']}]"
+def form_bits(block: dict) -> list[tuple[str, str]]:
     forms = block.get("forms") or {}
-    fl = [f"{lab + ' ' if lab else ''}{esc(forms[k])}" for k, lab in FORM_LABEL if k in forms]
-    if fl:
-        head += " " + span(f"<small>— {', '.join(fl)}</small>", C_MUTED, p)
-    out = [f"<div>{head}</div>" if p.rich else f"<h4>{head}</h4>"]
-
-    out.append(render_vi_groups(block, p, compact_label=False))
-
-    ss = senses_filtered(block, p)
-    if ss:
-        lis = []
-        for s in ss:
-            g = esc(s["gloss"])
-            if p.rich and s.get("parent") and s["parent"] != s["gloss"]:
-                g = span(f"<small>{esc(s['parent'])} ›</small>", C_MUTED, p) + " " + g
-            li = tag_str(s, p) + g
-            if s.get("vi"):
-                li += " " + span(f"<b>→ {esc(', '.join(s['vi'][:6]))}</b>", C_VI, p)
-            li += render_examples(s.get("examples"), p)
-            if p.rich and (s.get("synonyms") or s.get("antonyms")):
-                bits = []
-                if s.get("synonyms"):
-                    bits.append("≈ " + ", ".join(link(w, p) for w in s["synonyms"][: p.max_syn]))
-                if s.get("antonyms"):
-                    bits.append("≠ " + ", ".join(link(w, p) for w in s["antonyms"][: p.max_syn]))
-                li += f'<div style="margin-left:1.2em"><small>{" · ".join(bits)}</small></div>'
-            lis.append(f"<li>{li}</li>")
-        if len(block.get("senses") or []) > len(ss) and not p.rich:
-            lis.append(f"<li><i>(+{len(block['senses']) - len(ss)} more senses)</i></li>")
-        out.append(f"<ol>{''.join(lis)}</ol>")
-
-    if block.get("vi_other"):
-        out.append("<div>" + span(f"Wiktionary: <b>{esc(', '.join(block['vi_other'][:10]))}</b>", C_VI, p) + "</div>")
-
-    extra = []
-    syn, ant = block.get("synonyms") or [], block.get("antonyms") or []
-    if syn:
-        extra.append("<b>Synonyms:</b> " + ", ".join(link(w, p) for w in syn[: p.max_syn]))
-    if ant:
-        extra.append("<b>Antonyms:</b> " + ", ".join(link(w, p) for w in ant[: p.max_syn]))
-    if p.rich and block.get("derived"):
-        extra.append("<b>Derived:</b> " + ", ".join(link(w, p) for w in block["derived"][:20]))
-    if p.etymology and block.get("etymology"):
-        extra.append(span("<b>Etymology:</b> " + esc(block["etymology"]), C_MUTED, p, "font-size:90%"))
-    if extra:
-        out.append("".join(f"<div>{x}</div>" for x in extra))
-    return "".join(x for x in out if x)
+    return [(lab, forms[k]) for k, lab in FORM_LABEL if k in forms]
 
 
-def digest(lemma: dict, p: Profile) -> str:
-    """Short summary of a lemma shown inside an inflected-form article (e.g. 'ran' -> 'run')."""
+def digest_parts(lemma: dict, p: Profile) -> tuple[str, str]:
+    """Short Vietnamese + English summary of a lemma, shown in inflected-form articles."""
     vis, ens = [], []
     for b in lemma.get("pos") or []:
         for g in b.get("vi") or []:
             vis.extend(m["vi"] for m in g["meanings"][:2])
         ens.extend(s["gloss"] for s in (b.get("senses") or [])[:1])
-    out = ""
     vi = "; ".join(vis[:3])
     en = ens[0] if ens else ""
     if not p.rich:
         vi = vi if len(vi) <= 90 else vi[:88].rsplit(" ", 1)[0] + "…"
         en = en if len(en) <= 110 else en[:108].rsplit(" ", 1)[0] + "…"
-    if vi:
-        out += span(esc(vi), C_VI, p)
-    if en:
-        out += (" — " if out else "") + esc(en)
-    return out
+    return vi, en
 
 
-def render(e: dict, p: Profile, lookup=None) -> str:
-    out = []
-    h = header(e, p)
-    if h:
-        out.append(f"<div>{h}</div>")
+def form_of_targets(e: dict, lookup):
     for k, fo in enumerate((e.get("form_of") or [])[:2]):
         lem = lookup(fo["lemma"]) if lookup else None
         if k and (not lem or lem["frequency"]["zipf"] < 3.0):
             continue  # second lemma only when it is a common word (skip e.g. Scots "rin" for "ran")
         tags = fo["tags"] if fo["tags"] not in ("inflection", "form") else "form"
-        line = f"→ {esc(tags.replace(',', ' '))} of <b>{link(fo['lemma'], p)}</b>"
+        yield fo["lemma"], tags.replace(",", " "), lem
+
+
+def phrase_pool(e: dict, limit: int) -> list[str]:
+    """Entry phrases plus multi-word derived terms, de-duplicated."""
+    seen, out = set(), []
+    for w in list(e.get("phrases") or []) + [d for b in e.get("pos") or [] for d in b.get("derived") or [] if " " in d]:
+        if w not in seen and w != e.get("headword"):
+            seen.add(w)
+            out.append(w)
+    return out[:limit]
+
+
+# ── rich (full StarDict, e.g. GoldenDict) ─────────────────────────────────────────────────────────
+# Inline styles only: StarDict articles are injected into a shared page, so a <style>
+# block would leak into other dictionaries. Text colour is inherited, so the reader's
+# own theme (incl. dark mode) still sets the base ink and font.
+
+ACCENT = "#b4451f"   # part of speech, sense numbers, UK/US
+VI = "#0f766e"       # everything Vietnamese
+MUTED = "#5f6b7a"    # examples, labels, notes
+LINK = "#1d5fa8"
+RULE = "rgba(128,128,128,.3)"
+CEFR_BG = {"A": "#2e7d32", "B": "#1565c0", "C": "#7b1fa2"}
+
+S_LABEL = (f"color:{MUTED};font-size:.74em;font-weight:700;letter-spacing:.07em;"
+           "text-transform:uppercase;margin-right:.5em")
+S_HANG = "padding-left:{w}em"
+S_MARK = "display:inline-block;width:{w}em;margin-left:-{w}em"
+
+
+def sp(text: str, style: str) -> str:
+    return f'<span style="{style}">{text}</span>'
+
+
+def a(word: str) -> str:
+    return f'<a href="bword://{attr(word)}" style="color:{LINK};text-decoration:none">{esc(word)}</a>'
+
+
+def links(words) -> str:
+    return ", ".join(a(w) for w in words)
+
+
+def badge(level: str) -> str:
+    bg = CEFR_BG.get(level[:1], MUTED)
+    return (f'<span title="CEFR level {level}" style="display:inline-block;font-size:.7em;font-weight:700;'
+            f'line-height:1.45;padding:0 .42em;border-radius:3px;color:#fff;background:{bg};'
+            f'vertical-align:.15em;letter-spacing:.03em">{level}</span>')
+
+
+def hang(marker: str, body: str, w: float = 1.0, style: str = "") -> str:
+    m = sp(marker, S_MARK.format(w=w))
+    return f'<div style="{S_HANG.format(w=w)};{style}">{m}{body}</div>'
+
+
+def row(label: str, body: str, style: str = "") -> str:
+    return f'<div style="margin-top:.3em;{style}">{sp(label, S_LABEL)}{body}</div>'
+
+
+def rich_header(e: dict) -> str:
+    bits = []
+    ipa = e.get("ipa") or {}
+    uk, us = ipa.get("uk"), ipa.get("us")
+    lab = f"color:{ACCENT};font-size:.72em;font-weight:700;letter-spacing:.05em;margin-right:.3em"
+    if uk and us and uk != us:
+        bits += [sp("UK", lab) + esc(uk), sp("US", lab) + esc(us)]
+    elif uk or us:
+        bits.append(esc(uk or us))
+    if e.get("cefr"):
+        bits.append(badge(e["cefr"]["level"]))
+    band = (e.get("frequency") or {}).get("band")
+    if band:
+        dots = sp("●" * band, "color:#d08c00") + sp("●" * (5 - band), f"color:{RULE}")
+        bits.append(sp(f'{dots} {FREQ_WORD[band]}', f"color:{MUTED};font-size:.78em;letter-spacing:.02em")
+                    .replace("<span style", f'<span title="frequency band {band}/5" style', 1))
+    if e.get("hyphenation"):
+        bits.append(sp(esc(e["hyphenation"]), f"color:{MUTED};font-size:.9em"))
+    if not bits:
+        return ""
+    gap = sp("", "display:inline-block;width:.9em")
+    return f'<div style="line-height:1.6;margin-bottom:.3em">{gap.join(bits)}</div>'
+
+
+def rich_form_of(e: dict, lookup) -> str:
+    out = []
+    for lemma, tags, lem in form_of_targets(e, lookup):
+        line = sp(esc(tags) + " of", f"color:{MUTED};font-style:italic") + f" <b>{a(lemma)}</b>"
         if lem and lem.get("cefr"):
-            line += f" [{lem['cefr']['level']}]"
+            line += " " + badge(lem["cefr"]["level"])
         if lem:
-            d = digest(lem, p)
-            if d:
-                line += ": " + d
-        out.append(f"<div>{line}</div>")
-    for b in e.get("pos") or []:
-        out.append(render_block(b, p))
-    if e.get("idioms"):
-        lis = []
-        for idm in e["idioms"][: p.max_idioms]:
-            ms = "; ".join(m["vi"] for m in idm["meanings"][:3])
-            lis.append(f"<li><b>{esc(idm['phrase'])}</b>: {span(esc(ms), C_VI, p)}</li>")
-        out.append(f"<div><b>Thành ngữ / Idioms</b></div><ul>{''.join(lis)}</ul>")
-    if e.get("phrases"):
-        ph = e["phrases"][: p.max_phrases]
-        out.append("<div><b>Phrases:</b> " + ", ".join(link(x, p) for x in ph) + "</div>")
-    if e.get("specialist"):
-        lis = []
-        for sec in e["specialist"][: p.max_special_fields]:
-            lis.append(f"<li><i>{esc(sec['field'])}</i>: {esc(', '.join(sec['terms'][: p.max_special_terms]))}</li>")
-        out.append(f"<div><b>Chuyên ngành</b></div><ul>{''.join(lis)}</ul>")
-    if p.rich:
-        out.append(span(f"<small>Sources: {esc(', '.join(e.get('sources', [])))}</small>", "#999", p))
+            vi, en = digest_parts(lem, RICH)
+            if vi:
+                line += f'<div style="color:{VI}">{esc(vi)}</div>'
+            if en:
+                line += f'<div style="color:{MUTED};font-size:.94em">{esc(en)}</div>'
+        out.append(f'<div style="margin:.2em 0 .6em;padding:.4em .7em;border-radius:4px;'
+                   f'background:rgba(128,128,128,.09)">{line}</div>')
     return "".join(out)
+
+
+def rich_vi_panel(block: dict, p: Profile) -> str:
+    lines, n = [], 0
+    for g in block.get("vi") or []:
+        for m in g["meanings"]:
+            if n >= p.max_vi_meanings:
+                break
+            n += 1
+            body = sp(esc(m["vi"]), f"color:{VI}")
+            for ex in (m.get("examples") or [])[: p.max_vi_examples]:
+                exl = f"<i>{esc(ex['en'])}</i>" + (sp(" — " + esc(ex["vi"]), f"color:{VI}") if ex.get("vi") else "")
+                body += hang("›", exl, .8, f"color:{MUTED};font-size:.95em")
+            lines.append(hang("•", body, .9, f"color:{VI}"))
+    if not lines:
+        return ""
+    return (f'<div title="Nghĩa tiếng Việt" style="margin:.25em 0 .55em;padding:.05em 0 .05em .7em;'
+            f'border-left:3px solid {VI}">{"".join(lines)}</div>')
+
+
+def rich_sense(s: dict, num: str | None, p: Profile) -> str:
+    body = ""
+    tags = tag_list(s)
+    if tags:
+        body += sp(f"({esc(', '.join(tags))})", f"color:{MUTED};font-style:italic;font-size:.9em") + " "
+    if s.get("parent") and s["parent"] != s["gloss"]:
+        body += sp(esc(s["parent"]) + " ›", f"color:{MUTED};font-size:.88em") + " "
+    body += esc(s["gloss"])
+    if s.get("vi"):
+        body += " " + sp("→ " + esc(", ".join(s["vi"][:6])), f"color:{VI};font-weight:600")
+    for x in examples_kept(s.get("examples"), p):
+        body += hang("›", f"<i>{x}</i>", .8, f"color:{MUTED};margin-top:.1em")
+    nyms = []
+    if s.get("synonyms"):
+        nyms.append(sp("≈", f"color:{MUTED}") + " " + links(s["synonyms"][: p.max_syn]))
+    if s.get("antonyms"):
+        nyms.append(sp("≠", f"color:{MUTED}") + " " + links(s["antonyms"][: p.max_syn]))
+    if nyms:
+        body += f'<div style="font-size:.9em;margin-top:.1em">{"&ensp;".join(nyms)}</div>'
+    if num is None:
+        return f'<div style="margin:.2em 0 .35em">{body}</div>'
+    marker = sp(num, f"color:{ACCENT};font-weight:700")
+    return hang(marker, body, 1.5, "margin:.2em 0 .35em")
+
+
+def rich_block(b: dict, p: Profile, *, first: bool, show_cefr: bool, ety: str | None) -> str:
+    head = sp(esc(b["pos"]), f"color:{ACCENT};font-weight:700;font-style:italic;font-size:1.08em")
+    vi_pos = VI_POS_LABEL.get(b["pos"])
+    if vi_pos:
+        head += " " + sp(esc(vi_pos), f"color:{MUTED};font-style:italic")
+    if show_cefr and b.get("cefr"):
+        head += " " + badge(b["cefr"])
+    fb = form_bits(b)
+    if fb:
+        forms = " · ".join((f"<i>{lab}</i> " if lab else "") + esc(v) for lab, v in fb)
+        head += sp(forms, f"color:{MUTED};font-size:.88em;margin-left:.6em")
+    out = [f'<div style="margin-bottom:.15em">{head}</div>', rich_vi_panel(b, p)]
+
+    ss = senses_filtered(b, p)
+    for i, s in enumerate(ss, 1):
+        out.append(rich_sense(s, None if len(ss) == 1 else str(i), p))
+    if b.get("vi_other"):
+        out.append(row("also", sp(esc(", ".join(b["vi_other"][:10])), f"color:{VI}")))
+    if b.get("synonyms"):
+        out.append(row("Synonyms", links(b["synonyms"][: p.max_syn])))
+    if b.get("antonyms"):
+        out.append(row("Antonyms", links(b["antonyms"][: p.max_syn])))
+    words = [d for d in b.get("derived") or [] if " " not in d]
+    if words:
+        out.append(row("Derived", links(words[:15])))
+    if ety:
+        out.append(row("Origin", sp(esc(ety), f"color:{MUTED}"), "font-size:.93em"))
+    style = "" if first else f"margin-top:.75em;padding-top:.55em;border-top:1px solid {RULE}"
+    return f'<div style="{style}">{"".join(x for x in out if x)}</div>'
+
+
+def render_rich(e: dict, p: Profile, lookup=None) -> str:
+    out = [rich_header(e), rich_form_of(e, lookup)]
+    blocks = e.get("pos") or []
+    level = (e.get("cefr") or {}).get("level")
+    levels = {b["cefr"] for b in blocks if b.get("cefr")}
+    show_cefr = len(levels) > 1 or bool(levels - {level})
+
+    etys = [b.get("etymology") for b in blocks] if p.etymology else []
+    distinct = list(dict.fromkeys(x for x in etys if x))
+    seen = set()
+    for i, b in enumerate(blocks):
+        ety = None
+        if len(distinct) > 1 and etys[i] and etys[i] not in seen:
+            ety = etys[i]
+            seen.add(ety)
+        out.append(rich_block(b, p, first=i == 0, show_cefr=show_cefr, ety=ety))
+
+    tail = []
+    if e.get("idioms"):
+        items = "".join(
+            hang("•", f"<b>{esc(i['phrase'])}</b> " + sp(esc("; ".join(m["vi"] for m in i["meanings"][:3])), f"color:{VI}"), .9)
+            for i in e["idioms"][: p.max_idioms])
+        tail.append(row("Thành ngữ", "") + items)
+    ph = phrase_pool(e, p.max_phrases)
+    if ph:
+        tail.append(row("Phrases", links(ph)))
+    if len(distinct) == 1:
+        tail.append(row("Origin", sp(esc(distinct[0]), f"color:{MUTED}"), "font-size:.93em"))
+    if e.get("specialist"):
+        items = "".join(
+            hang("•", sp(esc(sec["field"]), f"color:{MUTED};font-style:italic") + "  " + esc(", ".join(sec["terms"][: p.max_special_terms])), .9)
+            for sec in e["specialist"][: p.max_special_fields])
+        tail.append(row("Chuyên ngành", "") + items)
+    if tail:
+        out.append(f'<div style="margin-top:.75em;padding-top:.45em;border-top:1px solid {RULE}">{"".join(tail)}</div>')
+    out.append(sp("Sources: " + esc(", ".join(e.get("sources", []))),
+                  f"display:block;margin-top:.6em;color:{MUTED};font-size:.72em;opacity:.8"))
+    return f'<div style="line-height:1.5">{"".join(x for x in out if x)}</div>'
+
+
+# ── lean (StarDict lite, e.g. CrossInk) ───────────────────────────────────────
+# CrossInk renders only bold/italic/underline, line breaks, <li> (bullet + indent) and
+# <blockquote> (indent, no bullet). No sizes, no colour, no blank lines, and <ol> does
+# not number. So hierarchy comes from capitals, bold, explicit numbers and indentation:
+#
+#   UK /…/  US /…/
+#   B1 · very common
+#   ADJECTIVE  tính từ · comp. more extraordinary · sup. most extraordinary   (POS underlined)
+#      • lạ thường, khác thường            ← Vietnamese: bullets (own •; <li> draws "- ")
+#           envoy extraordinary — công sứ đặc mệnh
+#   1. Out of the ordinary. → phi thường  ← English: numbered
+#           Except in extraordinary circumstances
+#   Synonyms: exceptional, unparalleled
+#   PHRASES …
+
+def lean_quote(text: str) -> str:
+    return f"<blockquote>{text}</blockquote>"
+
+
+def lean_header(e: dict) -> str:
+    lines = []
+    ipa = e.get("ipa") or {}
+    uk, us = ipa.get("uk"), ipa.get("us")
+    if uk and us and uk != us:
+        lines.append(f"<b>UK</b> {esc(uk)}  <b>US</b> {esc(us)}")
+    elif uk or us:
+        lines.append(esc(uk or us))
+    meta = []
+    if e.get("cefr"):
+        meta.append(f"<b>{e['cefr']['level']}</b>")
+    band = (e.get("frequency") or {}).get("band")
+    if band:
+        meta.append(FREQ_WORD[band])
+    if meta:
+        lines.append(" · ".join(meta))
+    return "".join(f"<div>{x}</div>" for x in lines)
+
+
+def lean_form_of(e: dict, lookup, p: Profile) -> str:
+    out = []
+    for lemma, tags, lem in form_of_targets(e, lookup):
+        line = f"→ <i>{esc(tags)} of</i> <b>{esc(lemma)}</b>"
+        if lem and lem.get("cefr"):
+            line += f" · <b>{lem['cefr']['level']}</b>"
+        out.append(f"<div>{line}</div>")
+        if lem:
+            vi, en = digest_parts(lem, p)
+            if vi:
+                out.append(lean_quote("• " + esc(vi)))
+            if en:
+                out.append(lean_quote(f"<i>{esc(en)}</i>"))
+    return "".join(out)
+
+
+def lean_block(b: dict, p: Profile, show_cefr: bool) -> str:
+    head = f"<b><u>{esc(b['pos'].upper())}</u></b>"
+    if VI_POS_LABEL.get(b["pos"]):
+        head += f"  <i>{esc(VI_POS_LABEL[b['pos']])}</i>"
+    if show_cefr and b.get("cefr"):
+        head += f" · <b>{b['cefr']}</b>"
+    fb = form_bits(b)
+    if fb:
+        head += " · " + ", ".join((f"<i>{lab}</i> " if lab else "") + esc(v) for lab, v in fb)
+    out = [f"<div>{head}</div>"]
+
+    items, n = [], 0
+    for g in b.get("vi") or []:
+        for m in g["meanings"]:
+            if n >= p.max_vi_meanings:
+                break
+            n += 1
+            li = esc(m["vi"])
+            for ex in (m.get("examples") or [])[: p.max_vi_examples]:
+                li += lean_quote(f"<i>{esc(ex['en'])}</i>" + (f" — {esc(ex['vi'])}" if ex.get("vi") else ""))
+            items.append(lean_quote("• " + li))
+    out += items
+
+    ss = senses_filtered(b, p)
+    for i, s in enumerate(ss, 1):
+        tags = tag_list(s)
+        line = f"<b>{i}.</b> " if len(ss) > 1 else ""
+        line += (f"<i>({esc(', '.join(tags))})</i> " if tags else "") + esc(s["gloss"])
+        if s.get("vi"):
+            line += f" → <b>{esc(', '.join(s['vi'][:4]))}</b>"
+        out.append(f"<div>{line}</div>")
+        out += [lean_quote(f"<i>{x}</i>") for x in examples_kept(s.get("examples"), p)]
+    hidden = len(b.get("senses") or []) - len(ss)
+    if hidden > 0:
+        out.append(f"<div><i>+{hidden} more {'sense' if hidden == 1 else 'senses'}</i></div>")
+    if b.get("vi_other"):
+        out.append(f"<div><b>Also:</b> {esc(', '.join(b['vi_other'][:8]))}</div>")
+    if b.get("synonyms"):
+        out.append("<div><b>Synonyms:</b> " + esc(", ".join(b["synonyms"][: p.max_syn])) + "</div>")
+    if b.get("antonyms"):
+        out.append("<div><b>Antonyms:</b> " + esc(", ".join(b["antonyms"][: p.max_syn])) + "</div>")
+    return "".join(out)
+
+
+def render_lean(e: dict, p: Profile, lookup=None) -> str:
+    out = [lean_header(e), lean_form_of(e, lookup, p)]
+    blocks = e.get("pos") or []
+    level = (e.get("cefr") or {}).get("level")
+    levels = {b["cefr"] for b in blocks if b.get("cefr")}
+    show_cefr = len(levels) > 1 or bool(levels - {level})
+    out += [lean_block(b, p, show_cefr) for b in blocks]
+    if e.get("idioms"):
+        out.append("<div><b><u>THÀNH NGỮ</u></b></div>")
+        out += [lean_quote(f"• <b>{esc(i['phrase'])}</b>: {esc('; '.join(m['vi'] for m in i['meanings'][:3]))}")
+                for i in e["idioms"][: p.max_idioms]]
+    ph = phrase_pool(e, p.max_phrases)
+    if ph:
+        out.append(f"<div><b><u>PHRASES</u></b></div>{lean_quote(esc(', '.join(ph)))}")
+    if e.get("specialist"):
+        out.append("<div><b><u>CHUYÊN NGÀNH</u></b></div>")
+        out += [lean_quote(f"• <i>{esc(s['field'])}:</i> {esc(', '.join(s['terms'][: p.max_special_terms]))}")
+                for s in e["specialist"][: p.max_special_fields]]
+    return "".join(x for x in out if x)
+
+
+def render(e: dict, p: Profile, lookup=None) -> str:
+    return render_rich(e, p, lookup) if p.rich else render_lean(e, p, lookup)

@@ -1,6 +1,6 @@
 """Verify a StarDict folder like a client would, and look words up.
 
-    python scripts/verify_stardict.py dist/goldendict/EnVi-Full [word ...]
+    python scripts/verify_stardict.py dist/stardict/EVE [word ...]
 """
 from __future__ import annotations
 

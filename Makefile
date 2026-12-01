@@ -9,8 +9,8 @@ KAIKKI_VI := sources/kaikki-vi/raw-wiktextract-data.jsonl.gz
 FVDP_ZIP  := sources/fvdp/AnhViet.zip
 CEFR_CSV  := sources/cefr/cefrj-vocabulary-profile-1.5.csv sources/cefr/octanove-vocabulary-profile-c1c2-1.0.csv
 
-.PHONY: all fetch dataset goldendict crossink verify zip clean
-all: goldendict crossink verify zip
+.PHONY: all fetch dataset stardict stardict-lite verify zip clean
+all: stardict stardict-lite verify zip
 
 .venv/bin/python:
 	python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt
@@ -35,25 +35,25 @@ $(INTER)/wiktionary_vi.jsonl.gz: $(KAIKKI_VI) scripts/parse_wiktionary_vi.py scr
 $(INTER)/cefr.jsonl.gz: $(CEFR_CSV) scripts/parse_cefr.py | .venv/bin/python
 	$(PY) scripts/parse_cefr.py
 
-dataset/envi.sqlite: $(INTER)/fvdp.jsonl.gz $(INTER)/wiktionary_en.jsonl.gz $(INTER)/wiktionary_vi.jsonl.gz $(INTER)/cefr.jsonl.gz scripts/merge.py sources/SOURCES.json
+dataset/eve.sqlite: $(INTER)/fvdp.jsonl.gz $(INTER)/wiktionary_en.jsonl.gz $(INTER)/wiktionary_vi.jsonl.gz $(INTER)/cefr.jsonl.gz scripts/merge.py sources/SOURCES.json
 	$(PY) scripts/merge.py
-dataset: dataset/envi.sqlite
+dataset: dataset/eve.sqlite
 
-goldendict: dataset/envi.sqlite scripts/render.py scripts/stardict.py scripts/export_stardict.py
-	$(PY) scripts/export_stardict.py goldendict
+stardict: dataset/eve.sqlite scripts/render.py scripts/stardict.py scripts/export_stardict.py
+	$(PY) scripts/export_stardict.py stardict
 
-crossink: dataset/envi.sqlite scripts/render.py scripts/stardict.py scripts/export_stardict.py
-	$(PY) scripts/export_stardict.py crossink
-	@if [ -f "$(CROSSINK_TOOLS)" ]; then python3 "$(CROSSINK_TOOLS)" prep dist/crossink/EnVi; \
+stardict-lite: dataset/eve.sqlite scripts/render.py scripts/stardict.py scripts/export_stardict.py
+	$(PY) scripts/export_stardict.py stardict-lite
+	@if [ -f "$(CROSSINK_TOOLS)" ]; then python3 "$(CROSSINK_TOOLS)" prep dist/stardict-lite/EVE; \
 	 else echo "CrossInk dictionary_tools.py not found; skipping prep (set CROSSINK_TOOLS=...)"; fi
 
 verify:
-	$(PY) scripts/verify_stardict.py dist/goldendict/EnVi-Full
-	$(PY) scripts/verify_stardict.py dist/crossink/EnVi
+	$(PY) scripts/verify_stardict.py dist/stardict/EVE
+	$(PY) scripts/verify_stardict.py dist/stardict-lite/EVE
 
 zip:
-	cd dist/goldendict && rm -f EnVi-Full-goldendict.zip && zip -qr EnVi-Full-goldendict.zip EnVi-Full
-	cd dist/crossink && rm -f EnVi-crossink.zip && zip -qr EnVi-crossink.zip EnVi
+	cd dist/stardict && rm -f EVE-stardict.zip && zip -qr EVE-stardict.zip EVE
+	cd dist/stardict-lite && rm -f EVE-stardict-lite.zip && zip -qr EVE-stardict-lite.zip EVE
 
 clean:
 	rm -rf build dataset dist
