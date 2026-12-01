@@ -1,0 +1,9 @@
+.venv/
+sources/kaikki-*/
+sources/fvdp/
+build/
+dataset/
+dist/
+preview/
+__pycache__/
+.DS_Store
