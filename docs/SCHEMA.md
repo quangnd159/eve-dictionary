@@ -6,13 +6,13 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
 ```jsonc
 {
   "headword": "bank",                         // case-sensitive ("March" ≠ "march")
-  "ipa": {"uk": "/bæŋk/", "us": "/bæŋk/"},    // Wiktionary; FVDP or vi.wiktionary only as fallback
+  "ipa": {"uk": "/bæŋk/", "us": "/bæŋk/"},    // Wiktionary; vi.wiktionary IPA as fallback (never FVDP's)
                                               // {"us": …, "src": "cmudict"} = CMUdict, confirmed by a related word's Wiktionary IPA
   "audio": ["https://upload.wikimedia.org/…mp3"],
   "hyphenation": "bank",
   "cefr": {"level": "A1", "by_pos": {"noun": "A1", "verb": "A2"}, "source": ["CEFR-J 1.5"]},
   "frequency": {"zipf": 5.16, "band": 5},     // band 1–5; null for phrases (zipf there = rarest token)
-  "tier": 1,                                  // 1 core · 2 common · 3 extended · 4 specialist-only
+  "tier": 1,                                  // 1 core · 2 common · 3 extended
   "pos": [                                    // one block per part of speech / etymology, CEFR-tagged first
     {
       "pos": "noun",                          // canonical English POS
@@ -32,9 +32,10 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
         }
       ],
       "vi": [                                 // Vietnamese meanings for this POS
-        {"pos_vi": "danh từ", "source": "fvdp",
+        {"pos_vi": "danh từ", "source": "fvdp", "order": 0,   // order: position of the group in the source entry
          "meanings": [{"vi": "nhà ngân hàng", "examples": [{"en": "…", "vi": "…"}]}]}
-      ],
+      ],                                      // a block with "vi" but no "senses" holds Vietnamese that no
+                                              // etymology of that POS confirms (see BUILD.md, Homographs)
       "vi_other": ["…"],                      // Wiktionary translations that could not be aligned
       "examples_vi": [                        // Tatoeba EN–VI sentence pairs (lemma-checked, homograph-resolved)
         {"en": "Let's discuss it together before reaching a decision.", "vi": "…",
@@ -45,7 +46,6 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
     }
   ],
   "idioms": [{"phrase": "to break the bank", "meanings": [{"vi": "…", "examples": []}]}],
-  "specialist": [{"domain": "kinh tế", "field": "kinh tế", "terms": ["…"]}],
   "family": [{"word": "decide", "pos": "verb"}], // word family: Open English WordNet derivations sharing a stem
   "collocations": {                              // corpus collocations, by POS, then pattern
     "noun": {"verb + {w}": [
@@ -62,6 +62,8 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
   "phrases": ["bank account", "bank holiday"],   // multi-word headwords starting with this word
   "form_of": [{"lemma": "go", "tags": "past"}],  // this word is an inflection/variant of …
   "lookup_forms": ["banks", "banked", "banking"],// inflections that resolve to this entry
+                                                   // "claimed_forms": the lookup_forms that only another page
+                                                   // links here, not the lemma's own (on tell: ["toll", …])
   "sources": ["cefr", "fvdp", "tatoeba", "wiktionary-en"]
 }
 ```

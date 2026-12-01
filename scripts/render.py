@@ -34,16 +34,14 @@ class Profile:
     max_syn: int
     max_phrases: int
     max_idioms: int
-    max_special_fields: int
-    max_special_terms: int
     etymology: bool
     drop_rare_senses: bool
     max_bi_examples: int = 3  # Tatoeba English–Vietnamese sentences per part of speech
     max_collocates: int = 6   # collocates shown per pattern
 
 
-RICH = Profile("rich", True, 60, 2, 220, 40, 3, 8, 40, 40, 20, 12, True, False)
-LEAN = Profile("lean", False, 8, 1, 140, 8, 1, 4, 10, 10, 2, 5, False, True, max_bi_examples=2, max_collocates=4)
+RICH = Profile("rich", True, 60, 2, 220, 40, 3, 8, 40, 40, True, False)
+LEAN = Profile("lean", False, 8, 1, 140, 8, 1, 4, 10, 10, False, True, max_bi_examples=2, max_collocates=4)
 
 RARE = {"obsolete", "archaic", "dated", "rare", "historical"}
 TAG_LABEL = {
@@ -107,13 +105,145 @@ def form_bits(block: dict) -> list[tuple[str, str]]:
     return [(lab, forms[k]) for k, lab in FORM_LABEL if k in forms]
 
 
-def digest_parts(lemma: dict, p: Profile) -> tuple[str, str]:
-    """Short Vietnamese + English summary of a lemma, shown in inflected-form articles."""
+DIGEST_SKIP = {"vulgar", "slang", "offensive", "obsolete", "archaic", "dated", "rare", "derogatory"}
+# a one-line summary should be the plain main sense; sexual senses are often untagged in Wiktionary (bum: "To sodomize")
+EXPLICIT_RE = re.compile(r"\b(sex|sexual|sodomi[sz]e|anal|anus|penis|vagina|genital|copulat|fuck|orgasm|masturbat|"
+                         r"prostitut|porn|erect|ejaculat|semen|fellat|cunnilingu|blow ?job|tranny|faggot|nigg|kike)", re.I)
+# a sense that is itself a pointer ("US and Oxford British English standard spelling of randomise.")
+POINTER_GLOSS = re.compile(r"^(?!(?:a|an|the) )(?:.*\b(?:spelling|form|variant)|misspelling|plural|(?:past|present) "
+                           r"(?:tense|participle)|comparative|superlative|abbreviation|initialism|acronym|clipping) "
+                           r"of \S+(?: \S+){0,2}(?: \(.*\))?\.?$", re.I)
+# "xem ess", "dạng thay thế của wind chimes", "cách viết khác của paving stone"
+POINTER_VI = re.compile(r"^(?:(?:xem|như)\s+\S+\.?|(?:dạng (?:viết )?(?:thay thế|khác)|cách viết khác)\b.*\bcủa\b.*)$", re.I)
+
+
+def vi_terms(texts) -> set:
+    """The comma-separated Vietnamese terms, labels in brackets and classifiers left out:
+    "(pháp lý) bắt giữ, giam" → {bắt giữ, giam}; "con mèo" → {mèo}."""
+    out = set()
+    for x in texts:
+        for t in re.split(r"[,;]", re.sub(r"\([^)]*\)", " ", x.lower())):
+            t = re.sub(r"^(?:con|cái|chiếc|quả|sự|cuộc|tấm|bức|ngôi)\s+(?=\S)", "", " ".join(t.split()))
+            if t:
+                out.add(t)
+    return out
+
+
+# syllables that carry no meaning of their own when matching Vietnamese ("sự", "người", "làm", "cho"…)
+VI_STOP = set("sự người cái làm cho của và có không được một những các ra lại đi vào với bằng để con chiếc việc điều "
+              "cuộc tính trở nên thành bị là ở trên dưới trong ngoài khi đã sẽ đang rất hơn nhất như thế nào gì ai này "
+              "kia ấy đó nhiều ít vật nơi chỗ lúc hay hoặc mà thì từ học nghĩa bóng thông tục lóng".split())
+EN_STOP = set("a an the to of in on at by for from with as or and not no be is are was were been being it its that this "
+              "which who whom whose what one ones someone something somebody anything thing things way kind sort type "
+              "act action state quality condition manner especially usually often also very more most any some such "
+              "other another into out up down over about make makes cause causes become becomes having have has "
+              "being person people used use etc particularly specifically".split())
+
+
+def _content(phrase: str) -> list[str]:
+    return [t for t in phrase.split() if t not in VI_STOP]
+
+
+def back_translates(gloss: str, vis: list[str], lookup, headword: str = "") -> bool:
+    """Whether an English gloss says what a Vietnamese meaning says, checked through the dictionary itself: a
+    Vietnamese term of a content word in the gloss's defining head is one of the meaning's terms, or the content of
+    one ("To absorb again": absorb → "hút" = "hút lại"). Whole terms only: "công thức" (recipe) is not matched by
+    "công nhận" + "thức". Words of the headword's family count only when the gloss has no others ("A person who
+    reads"); "a machine used to broadcast seeds" is not "người nói chuyện trên đài phát thanh"."""
+    if not lookup:
+        return False
+    targets = vi_terms(vis)
+    if not targets:
+        return False
+    head = re.split(r"[;.(]", gloss, 1)[0]
+    words = lambda t: [w for w in re.findall(r"[a-z]+", t.lower()) if w not in EN_STOP and len(w) > 2]
+    cut = re.split(r"\b(?:which|that|who|whom|where|when|during|especially|usually|e\.g)\b", head, 1)[0]
+    ws = words(cut) or words(head)
+    stem = headword.lower()[:5]
+    own = [w for w in ws if stem and w.startswith(stem)]
+    ws = [w for w in ws if w not in own] or own
+    for w in set(ws):
+        e = lookup(w)
+        if not e:
+            continue
+        es = [e] + [x for x in (lookup(f["lemma"]) for f in (e.get("form_of") or [])[:1]) if x]  # reads → read
+        vi = [m["vi"] for x in es for b in x.get("pos") or [] for g in b.get("vi") or [] for m in g["meanings"][:6]]
+        vi += [v for x in es for b in x.get("pos") or [] for y in b.get("senses") or [] for v in y.get("vi") or []]
+        for t in vi_terms(vi):
+            if not _content(t):
+                continue
+            for g in targets:
+                if t == g or _content(g) == _content(t) or (" " in t and re.search(rf"(?<!\w){re.escape(t)}(?!\w)", g)):
+                    return True
+    return False
+
+
+def digest_parts(lemma: dict, p: Profile, label: str | None = None, pos: set | None = None,
+                 form: str | None = None, lookup=None) -> tuple[str, str]:
+    """Short Vietnamese + English summary of a lemma, shown in inflected-form articles. Only the matching part of
+    speech is summarised ("hinder, comparative of hind" must not describe hind the deer), and the English line
+    skips vulgar, slang and obsolete senses when a plain one exists."""
     vis, ens = [], []
-    for b in lemma.get("pos") or []:
-        for g in b.get("vi") or []:
-            vis.extend(m["vi"] for m in g["meanings"][:2])
-        ens.extend(s["gloss"] for s in (b.get("senses") or [])[:1])
+    blocks = lemma.get("pos") or []
+    want = pos or set().union(*[LABEL_POS.get(x, set()) for x in (label or "").split(" / ")])
+    if want and any(b["pos"] in want for b in blocks):
+        blocks = [b for b in blocks if b["pos"] in want]
+    # merge.py pairs Vietnamese with an etymology only when that is certain; the rest sits in a block without
+    # senses that speaks for the whole part of speech
+    etys = [b for b in blocks if b.get("senses")]
+    unpaired = [b for b in blocks if not b.get("senses") and b.get("vi")]
+    if form and etys:
+        # the etymologies whose own tables list the form: leaved is the past of leave "permit / sprout", not of
+        # leave "depart" (left)
+        listed = [b for b in etys if form in [x.strip() for v in (b.get("forms") or {}).values() for x in str(v).split(",")]]
+        if 0 < len(listed) < len(etys):
+            # unpaired Vietnamese may belong to an etymology the form isn't part of: wound is wind "twist",
+            # and FVDP's "thổi" (blow) is wind "blow"
+            etys, unpaired = listed, []
+    # main etymology first: bore is the past of bear "carry", not of bear "depress prices"
+    etys = sorted(etys, key=lambda b: -sum(1 for x in b.get("senses") or [] if not OLD_TAGS & set(x.get("tags") or [])))
+    if "plural" in (label or "").split(" / "):
+        # contents is the plural of content "what is contained", not of content "satisfaction" (uncountable)
+        countable = [b for b in etys if any("countable" in (x.get("tags") or []) or "uncountable" not in (x.get("tags") or [])
+                                            for x in b.get("senses") or [])]
+        etys = countable or etys
+
+    def senses(bs, skip):
+        out = []
+        for b in bs:
+            ok = [x for x in b.get("senses") or []
+                  if not skip & set(x.get("tags") or []) and not EXPLICIT_RE.search(x["gloss"])]
+            if ok and POINTER_GLOSS.match(ok[0]["gloss"]):
+                continue  # the block is mainly a variant (sus: "alternative spelling of suss"); its other senses
+                # are fringe ("to suspend an account")
+            out += [x for x in ok if not POINTER_GLOSS.match(x["gloss"])]
+        # a historical first sense is not the word's meaning today (album: "In Ancient Rome, a white tablet")
+        return [x for x in out if "historical" not in (x.get("tags") or [])] or out
+    # The Vietnamese line is FVDP's groups for this part of speech in FVDP's own order (lay: "xếp, để, đặt", not the
+    # intransitive "nằm" first, though only the latter matched an etymology). The English line must say what its
+    # first meaning says, confirmed one of two ways: a sense's own Wiktionary translations include one of its terms
+    # (arrested: "bắt giữ" = "to seize with the authority of the law", not the first sense "to stop a process"), or
+    # one of the first three senses of an etymology translates back into it through the dictionary (reabsorbs:
+    # "To absorb again" = "hút lại"). Otherwise only the Vietnamese is shown, even for a block with one sense:
+    # Wiktionary's sense may not be the one FVDP translates (snailing: "bắt ốc sên" is not "to move very slowly";
+    # broadcasters: "người nói chuyện trên đài phát thanh" is not "a machine used to broadcast seeds"). A dated, rare
+    # or derogatory sense may stand in (gamp "umbrella"); vulgar, slang, offensive, sexual and obsolete senses never do.
+    skip = DIGEST_SKIP - {"dated", "rare", "derogatory"}
+    pool = etys + unpaired
+    groups = sorted(((g.get("order", 99), i, g) for i, b in enumerate(pool) for g in b.get("vi") or []), key=lambda x: x[:2])
+    for k, (_, _, g) in enumerate(groups):
+        # the main group first and fullest: laid is "xếp, để, đặt; sắp đặt; bày", before lay's intransitive "nằm"
+        vis.extend([m["vi"] for m in g["meanings"] if not POINTER_VI.match(m["vi"]) and not FORM_VI.match(m["vi"])][:3 if k == 0 else 2])
+    per_ety = [senses([b], skip) for b in etys]
+    if not vis:
+        ens = [x["gloss"] for us in per_ety for x in us][:1]
+    else:
+        # a whole term, not a shared syllable: boat "tàu thuyền" is not the incense boat ("thuyền hương"),
+        # big "to, lớn" is not "fat" ("to béo")
+        main = vi_terms(vis[:1])
+        ens = [x["gloss"] for us in per_ety for x in us if vi_terms(x.get("vi") or []) & main][:1] or \
+            [x["gloss"] for us in per_ety for x in us[:3]
+             if back_translates(x["gloss"], vis[:1], lookup, lemma.get("headword", ""))][:1]
     vi = "; ".join(vis[:3])
     en = ens[0] if ens else ""
     if not p.rich:
@@ -154,17 +284,14 @@ def own_part(e: dict, lem: dict) -> dict:
     meanings and idioms under irregular forms (taken, men). Used when the lemma's article follows."""
     lvi = set(_vi_meanings(lem))
     lid = {i["phrase"] for i in lem.get("idioms") or []}
-    lterms = {t for s in lem.get("specialist") or [] for t in s["terms"]}
     blocks = []
     for b in content_blocks(e):
         groups = [{**g, "meanings": [m for m in g["meanings"] if m["vi"] not in lvi]} for g in b.get("vi") or []]
         b = {**b, "vi": [g for g in groups if g["meanings"]]}
         if b["vi"] or b.get("senses") or b.get("examples_vi"):
             blocks.append(b)
-    spec = [{**s, "terms": [t for t in s["terms"] if t not in lterms]} for s in e.get("specialist") or []]
     return {**e, "form_of": e["form_of"], "pos": blocks,
-            "idioms": [i for i in e.get("idioms") or [] if i["phrase"] not in lid],
-            "specialist": [s for s in spec if s["terms"]]}
+            "idioms": [i for i in e.get("idioms") or [] if i["phrase"] not in lid]}
 
 
 INFLECTION_TAGS = {"plural", "past", "participle", "gerund", "present", "third-person", "singular", "indicative",
@@ -175,11 +302,25 @@ def _vi_meanings(e: dict) -> list[str]:
     return [m["vi"] for b in e.get("pos") or [] for g in b.get("vi") or [] for m in g["meanings"]]
 
 
+def prominent(e: dict, lookup) -> bool:
+    """Whether the form-of lines lead the article. On a word with meanings of its own they do only when a lemma is
+    about as common as the word or more (left: leave, found: find); dive opens with its own meanings, and
+    "plural of diva" comes after them."""
+    if not any(b.get("senses") for b in e.get("pos") or []):
+        return True
+    fz = (e.get("frequency") or {}).get("zipf", 0)
+    nouny = any(b["pos"] == "noun" and b.get("senses") for b in e.get("pos") or [])
+    return any((lem.get("frequency") or {}).get("zipf", 0) >= fz - 0.5
+               and not (nouny and label in ("comparative", "superlative"))  # flyer the leaflet, not fly "smart"
+               for _, label, lem in form_of_targets(e, lookup) if lem)
+
+
 def single_lemma(e: dict, lookup) -> str | None:
-    """The lemma, when an entry is an inflection (not a spelling variant) of exactly one shown word."""
+    """The lemma, when an entry is an inflection (not a spelling variant) of exactly one shown word that leads it."""
     targets = [lemma for lemma, _, lem in form_of_targets(e, lookup) if lem]
     fo = (e.get("form_of") or [{}])[0]
-    if len(targets) == 1 and fo.get("lemma") == targets[0] and set(fo["tags"].split(",")) <= INFLECTION_TAGS:
+    if (len(targets) == 1 and fo.get("lemma") == targets[0] and set(fo["tags"].split(",")) <= INFLECTION_TAGS
+            and prominent(e, lookup)):
         return targets[0]
     return None
 
@@ -189,7 +330,7 @@ def pure_form_lemma(e: dict, lookup) -> str | None:
       * a single lemma, by an inflection (not a spelling variant or abbreviation, which keep their own card)
       * no English sense of its own beyond obsolete/rare ones, no collocations
       * whatever FVDP lists under the form repeats the lemma: ≥ 80% of its Vietnamese meanings, and all of its
-        idioms and specialist terms, are also under the lemma
+        idioms, are also under the lemma
     Such an entry is better served by the lemma's full article (the lite build points the form at it)."""
     if not e.get("form_of") or e.get("collocations"):
         return None
@@ -205,9 +346,6 @@ def pure_form_lemma(e: dict, lookup) -> str | None:
         return None
     if {i["phrase"] for i in e.get("idioms") or []} - {i["phrase"] for i in lem.get("idioms") or []}:
         return None
-    terms = lambda x: {t for s in x.get("specialist") or [] for t in s["terms"]}
-    if terms(e) - terms(lem):
-        return None
     return lemma
 
 
@@ -220,9 +358,15 @@ FORM_TAG_LABEL = [({"gerund"}, "-ing form"), ({"participle", "present"}, "-ing f
 # form-of links that are wordplay, register notes or Wiktionary bookkeeping, not grammar: "beach: euphemistic of
 # bitch", "ICU: Internet abbreviation of I see you", "boxer: attributive of boxers". Not shown on a word with meanings
 # of its own (on a bare pointer entry like "pls" the link is all there is).
-FORM_SKIP_TAGS = {"Internet", "slang", "euphemistic", "humorous", "offensive", "vulgar", "attributive",
-                  "feminine", "masculine", "childish", "pronunciation-spelling", "eye-dialect", "agent", "ellipsis",
-                  "dialectal", "noun-from-verb"}
+FORM_SKIP_TAGS = {"Internet", "slang", "euphemistic", "humorous", "offensive", "vulgar", "childish"}
+# relations that are not "the same word in another form": never shown ("croucher: agent of crouch" is not a variant)
+FORM_NEVER_TAGS = {"agent", "attributive", "feminine", "masculine", "pronunciation-spelling", "eye-dialect",
+                   "ellipsis", "dialectal", "noun-from-verb", "proscribed"}
+OLD_TAGS = {"obsolete", "archaic", "dated", "rare"}
+TABLE_KEYS = [("3rd person singular", "verb", "3sg"), ("-ing form", "verb", "ing"), ("past", "verb", "past"),
+              ("past participle", "verb", "pp"), ("plural", "noun", "plural"),
+              ("comparative", "adjective", "comparative"), ("superlative", "adjective", "superlative"),
+              ("comparative", "adverb", "comparative"), ("superlative", "adverb", "superlative")]
 GRAMMAR_LABELS = {"plural", "past", "past participle", "-ing form", "3rd person singular", "comparative",
                   "superlative", "old 2nd person form"}
 SPELLING_TAGS = {"alternative", "alt", "US", "UK", "Commonwealth", "British", "misspelling", "abbreviation",
@@ -232,8 +376,10 @@ SPELLING_TAGS = {"alternative", "alt", "US", "UK", "Commonwealth", "British", "m
 def form_label(tags: str) -> str:
     """Wiktextract tag lists ("participle,past", "UK,alternative") as a learner reads them."""
     t = set(tags.split(","))
-    if "second-person" in t:
-        return "old 2nd person form"  # thou art, thou goest
+    if "misspelling" in t:
+        return "misspelling"  # torii: "misspelling,plural" of torus is not a plural
+    if "second-person" in t and t & {"archaic", "obsolete", "dated"}:
+        return "old 2nd person form"  # thou art, thou hadst (not "you were")
     for need, label in FORM_TAG_LABEL:
         if need <= t:
             return label
@@ -258,27 +404,156 @@ def mass_noun(e: dict) -> bool:
     return len(ss) >= 2 and all("uncountable" in (s.get("tags") or []) for s in ss)  # (studies: 1 sense)
 
 
+LABEL_POS = {"plural": {"noun"}, "past": {"verb"}, "past participle": {"verb"}, "-ing form": {"verb"},
+             "3rd person singular": {"verb"}, "old 2nd person form": {"verb"},
+             "comparative": {"adjective", "adverb"}, "superlative": {"adjective", "adverb"}}
+
+
+def incidental_comparative(e: dict, lem: dict) -> bool:
+    """number "comparative of numb", trigger "of trig", liver "of live", hinder "of hind": a word in its own right
+    that only coincides with an -er/-est form. Either CEFR lists the word only as a noun or verb, or the adjective
+    is uncommon and clearly rarer than the word."""
+    by_pos = (e.get("cefr") or {}).get("by_pos") or {}
+    if by_pos and not set(by_pos) & {"adjective", "adverb", "determiner", "pronoun"}:
+        return True
+    fz, lz = (e.get("frequency") or {}).get("zipf", 0), (lem.get("frequency") or {}).get("zipf", 0)
+    return lz < 4.5 and fz >= lz + 0.3
+
+
+def form_pos(e: dict) -> set:
+    return {b["pos"] for b in e.get("pos") or []}
+
+
 def relation(label: str) -> str:
     return label if label.endswith(" for") else label + " of"
 
 
+def table_label(form: str, lem: dict, tagged: str) -> str | None:
+    """What the lemma's own inflection tables say this form is ("3rd person singular / plural" for wrestles).
+    Only parts of speech with Vietnamese meanings or a CEFR level count when there are any, so recommends reads
+    "3rd person singular of recommend", not "plural of recommend" (a rare noun)."""
+    blocks = lem.get("pos") or []
+    real = [b for b in blocks if b.get("vi") or b.get("cefr")]
+    # the main part of speech is the one with the most current senses, not the first listed (sacrament: noun, not
+    # the archaic verb "to bind by an oath" that FVDP lists first)
+    live = lambda b: sum(1 for x in b.get("senses") or [] if not OLD_TAGS & set(x.get("tags") or []))
+    main = max(real or blocks, key=live)["pos"] if blocks else None
+    hits = []
+    for b in blocks:
+        f = b.get("forms") or {}
+        for label, pos, key in TABLE_KEYS:
+            if b["pos"] == pos and form in [x.strip() for x in str(f.get(key, "")).split(",")]:
+                # an extra reading counts when it is the lemma's main part of speech, has a CEFR level, or is what
+                # the form's own entry says (cats: "plural", not "plural / 3rd person singular" of cat "hoist")
+                if (b.get("vi") or b.get("cefr")) or not real:
+                    if b["pos"] == main or b.get("cefr") or label == tagged:
+                        hits.append(label)
+    labels = []
+    for label in hits:
+        if label not in labels:
+            labels.append(label)
+    return " / ".join(labels) or None
+
+
+MARKED_GRAMMAR = {"colloquial", "nonstandard", "proscribed", "dialectal", "informal", "humorous", "eye-dialect"}
+# abbreviations whose letters do not spell their expansion (Latin libra, uncia, numero; veep, £sd)
+LATIN_ABBR = {"lb", "lbs", "oz", "no", "nos", "veep", "lsd"}
+
+
+def letters_in(abbr: str, full: str) -> bool:
+    """An abbreviation's letters appear in order in what it stands for (sgt: sergeant, 14th: fourteenth)."""
+    if abbr.lower().replace(".", "") == full.lower().replace(".", ""):
+        return False  # lb. -> lb is the same abbreviation, not its expansion
+    if abbr.lower().strip(".") in LATIN_ABBR:
+        return True
+    it = iter(full.lower())
+    return all(c in it for c in abbr.lower() if c.isalpha())
+
+
 def form_of_targets(e: dict, lookup):
-    for k, fo in enumerate((e.get("form_of") or [])[:2]):
+    """(lemma, label, lemma entry) for the form-of lines worth showing. Grammar is shown only when the lemma agrees:
+      * it has the part of speech the relation needs, and its own Wiktionary page lists this form
+      * on a word with meanings of its own (saga, underground, lore), the lemma is a word learners meet (Vietnamese
+        meanings or a CEFR level for that part of speech), the relation is not obsolete/archaic, and an -er/-est
+        word is not an incidental comparative (number, trigger, hinder)
+      * a second lemma is a word learners meet too (does: plural of doe; not has: plural of ha)
+    The label comes from the lemma's tables when they say more (wrestles: 3rd person singular / plural)."""
+    own = any(b.get("senses") for b in e.get("pos") or [])  # a word with meanings of its own, even archaic ones
+    clean = [f for f in e.get("form_of") or [] if not set(f["tags"].split(",")) & (FORM_SKIP_TAGS | FORM_NEVER_TAGS)]
+    fos = e.get("form_of") or []
+    if lookup and fos and all(form_label(f["tags"]) == "short for" for f in fos):
+        # TV: television before "tax value", whose phrase frequency is inflated by its common words
+        def known(f):
+            lem = lookup(f["lemma"]) or {}
+            return (bool(lem.get("cefr")), any(b.get("vi") for b in lem.get("pos") or []))
+        fos = sorted(fos, key=known, reverse=True)
+    if lookup and len(fos) > 1:
+        # sussing is suss "figure out", not only sus "suspend an account" (Internet), though both tables list it
+        def web_only(f):
+            lem = lookup(f["lemma"]) or {}
+            bs = [b for b in lem.get("pos") or [] if b.get("senses") and e["headword"] in
+                  [x.strip() for v in (b.get("forms") or {}).values() for x in str(v).split(",")]]
+            return bool(bs) and all("Internet" in (x.get("tags") or []) for b in bs for x in b["senses"])
+        kept = [f for f in fos if not web_only(f)]
+        fos = kept or fos
+    for k, fo in enumerate(fos[:2]):
+        t = set(fo["tags"].split(","))
         if fo["tags"] == "plural" and mass_noun(e):
             continue  # "news: plural of new" is etymology, not grammar
-        label, t = form_label(fo["tags"]), set(fo["tags"].split(","))
-        own = any(not MINOR_TAGS & set(x.get("tags") or []) for b in e.get("pos") or [] for x in b.get("senses") or [])
-        clean = [f for f in e["form_of"] if not set(f["tags"].split(",")) & FORM_SKIP_TAGS]
+        if t & FORM_NEVER_TAGS:
+            continue
         if (own or clean) and (t & FORM_SKIP_TAGS or ("singular" in t and not t & {"third-person", "second-person"})):
             continue  # no "beach: euphemistic of bitch", "faux: singular of fauces", "ICU: short for I see you"
+        if own and "misspelling" in t:
+            continue
+        if "second-person" in t and not t & {"archaic", "obsolete", "dated", "past"}:
+            continue  # are: "you are" needs no "form of be" line
+        label = form_label(fo["tags"])
         lem = lookup(fo["lemma"]) if lookup else None
-        if label not in GRAMMAR_LABELS and lookup and own:
+        if label == "variant" and t <= {"inflection", "form"} and lem:
+            # a bare inflection-table link (forswore -> forswear) is labelled by the lemma's tables, or not at all
+            label = (table_label(e["headword"], lem, "") or "").split(" / ")[0]
+            if not label:
+                continue
+        if label not in LABEL_POS and lem and lookup:
+            fp = ({b["pos"] for b in e.get("pos") or [] if b.get("senses")}
+                  or {b["pos"] for b in e.get("pos") or []} - {"other", "abbreviation", "symbol", "phrase"})
+            lp = {b["pos"] for b in lem.get("pos") or [] if b.get("senses")}
+            if label != "short for" and fp and lp and not fp & lp:
+                continue  # roman candle (noun) is not a variant of Roman-candle (verb)
+            if label == "short for" and not letters_in(e["headword"], fo["lemma"]):
+                continue  # "(radio) Abbreviation of channel" parsed as ch -> radio; SOHO -> Home Office
+            if label == "short for" and not (lem.get("cefr") or any(b.get("vi") for b in lem.get("pos") or [])
+                                             or (lem.get("frequency") or {}).get("zipf", 0) >= 2.5):
+                continue  # BHP is not best explained as "bacteriohopanepolyol"
+        if label in LABEL_POS and lookup:
+            blocks = [b for b in (lem or {}).get("pos") or [] if b["pos"] in LABEL_POS[label]]
+            if not blocks:
+                continue
+            if e["headword"] not in (lem.get("lookup_forms") or []):
+                continue
+            if own and e["headword"] in (lem.get("claimed_forms") or []):
+                continue  # only the form's own page says so; the lemma's page doesn't list it (toll -> tell,
+                # backer -> back, lines -> horizontal)
+            real = [b for b in blocks if b.get("vi") or b.get("cefr")]
+            if (own or k) and not real:
+                continue
+            if own and t & OLD_TAGS:
+                continue
+            if label in ("comparative", "superlative") and own and incidental_comparative(e, lem):
+                continue
+            tl = table_label(e["headword"], lem, label)
+            if not tl and t & MARKED_GRAMMAR and any(b.get("forms") for b in blocks):
+                continue  # a colloquial or nonstandard link the lemma's tables don't list: laid is not shown as
+                # "past participle of lie" (lie: lay, lain), nor lain as that of lay
+            label = tl or label
+        elif lookup and own:
             # on a word with meanings of its own, a variant / old form / abbreviation line must point to a more
             # common word (not hoist -> hoise), and a link carrying only a rarity tag is not shown (quire -> choir
             # "uncommon"). On a pure pointer entry (14th -> fourteenth) the link is the content and always stays.
             if not lem or (lem.get("frequency") or {}).get("zipf", 0) < (e.get("frequency") or {}).get("zipf", 0):
                 continue
-            if not set(fo["tags"].split(",")) & SPELLING_TAGS:
+            if not t & SPELLING_TAGS:
                 continue
         if k and (not lem or lem["frequency"]["zipf"] < 3.0):
             continue  # second lemma only when it is a common word (skip e.g. Scots "rin" for "ran")
@@ -372,7 +647,8 @@ def rich_form_of(e: dict, lookup) -> str:
         if lem and lem.get("cefr"):
             line += " " + badge(lem["cefr"]["level"])
         if lem:
-            vi, en = digest_parts(lem, RICH)
+            vi, en = digest_parts(lem, RICH, tags, None if tags in LABEL_POS or " / " in tags else form_pos(e), e["headword"],
+                                  lookup)
             if vi:
                 line += f'<div style="color:{VI}">{esc(vi)}</div>'
             if en:
@@ -483,7 +759,9 @@ def rich_collocations(e: dict, p: Profile) -> str:
 
 
 def render_rich(e: dict, p: Profile, lookup=None) -> str:
-    out = [rich_header(e), rich_form_of(e, lookup)]
+    fo = rich_form_of(e, lookup)
+    lead = prominent(e, lookup)
+    out = [rich_header(e), fo if lead else ""]
     blocks = content_blocks(e)
     level = (e.get("cefr") or {}).get("level")
     levels = {b["cefr"] for b in blocks if b.get("cefr")}
@@ -499,6 +777,8 @@ def render_rich(e: dict, p: Profile, lookup=None) -> str:
             ety = etys[i]
             seen.add(ety)
         out.append(rich_block(b, p, first=i == 0, show_cefr=show_cefr, ety=ety, skip=family))
+    if not lead:
+        out.append(fo)
 
     tail = []
     if e.get("idioms"):
@@ -517,11 +797,6 @@ def render_rich(e: dict, p: Profile, lookup=None) -> str:
         tail.append(row("Phrases", links(ph)))
     if len(distinct) == 1:
         tail.append(row("Origin", sp(esc(distinct[0]), f"color:{MUTED}"), "font-size:.93em"))
-    if e.get("specialist"):
-        items = "".join(
-            hang("•", sp(esc(sec["field"]), f"color:{MUTED};font-style:italic") + "  " + esc(", ".join(sec["terms"][: p.max_special_terms])), .9)
-            for sec in e["specialist"][: p.max_special_fields])
-        tail.append(row("Chuyên ngành", "") + items)
     if tail:
         out.append(f'<div style="margin-top:.75em;padding-top:.45em;border-top:1px solid {RULE}">{"".join(tail)}</div>')
     out.append(sp("Sources: " + esc(", ".join(e.get("sources", []))),
@@ -575,7 +850,8 @@ def lean_form_of(e: dict, lookup, p: Profile, digest: bool = True) -> str:
             line += f" · <b>{lem['cefr']['level']}</b>"
         out.append(f"<div>{line}</div>")
         if lem and digest:
-            vi, en = digest_parts(lem, p)
+            vi, en = digest_parts(lem, p, tags, None if tags in LABEL_POS or " / " in tags else form_pos(e), e["headword"],
+                                  lookup)
             if vi:
                 out.append(lean_quote("• " + esc(vi)))
             if en:
@@ -634,12 +910,16 @@ def lean_block(b: dict, p: Profile, show_cefr: bool) -> str:
 
 
 def render_lean(e: dict, p: Profile, lookup=None, digest: bool = True) -> str:
-    out = [lean_header(e), lean_form_of(e, lookup, p, digest)]
+    fo = lean_form_of(e, lookup, p, digest)
+    lead = prominent(e, lookup)
+    out = [lean_header(e), fo if lead else ""]
     blocks = content_blocks(e)
     level = (e.get("cefr") or {}).get("level")
     levels = {b["cefr"] for b in blocks if b.get("cefr")}
     show_cefr = len(levels) > 1 or bool(levels - {level})
     out += [lean_block(b, p, show_cefr) for b in blocks]
+    if not lead:
+        out.append(fo)
     if e.get("idioms"):
         out.append("<div><b><u>THÀNH NGỮ</u></b></div>")
         out += [lean_quote(f"• <b>{esc(i['phrase'])}</b>: {esc('; '.join(m['vi'] for m in i['meanings'][:3]))}")
@@ -657,10 +937,6 @@ def render_lean(e: dict, p: Profile, lookup=None, digest: bool = True) -> str:
     ph = phrase_pool(e, p.max_phrases)
     if ph:
         out.append(f"<div><b><u>PHRASES</u></b></div>{lean_quote(esc(', '.join(ph)))}")
-    if e.get("specialist"):
-        out.append("<div><b><u>CHUYÊN NGÀNH</u></b></div>")
-        out += [lean_quote(f"• <i>{esc(s['field'])}:</i> {esc(', '.join(s['terms'][: p.max_special_terms]))}")
-                for s in e["specialist"][: p.max_special_fields]]
     return "".join(x for x in out if x)
 
 

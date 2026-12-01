@@ -143,6 +143,16 @@ def pick_examples(exs, n=3):
     return (ex_ + quo)[:n], len(ex_)
 
 
+def _toks(s: str) -> set:
+    return {t for t in re.findall(r"[a-z]+", (s or "").lower()) if len(t) > 2}
+
+
+# Misspelt Vietnamese translations, each listed next to the correct form (hinder: "cả trở" beside "cản trở").
+# Found by pairing every translation with a one-letter-shorter or doubled-letter twin in the same list; of
+# the 93 such pairs, the rest are real variants (căn tin/căng tin, ăngten/ăng-ten, tịch thu/tịch thâu).
+VI_TYPOS = {"cả trở", "phưng tây", "khí qun", "ôông", "rê-mô-lô"}
+
+
 def condense(rec):
     word = nfc(rec["word"])
     pos = canon_pos(rec.get("pos"))
@@ -180,9 +190,19 @@ def condense(rec):
             sense["antonyms"] = ant
         if fo:
             sense["form_of"] = [nfc(t["word"]) for t in fo if t.get("word")]
-        vi = [t for t in (s.get("translations") or []) if t.get("lang_code") == "vi" and t.get("word")]
+        vi = [t for t in (s.get("translations") or []) if t.get("lang_code") == "vi" and t.get("word")
+              and nfc(t["word"]) not in VI_TYPOS]
         if vi:
-            sense["vi"] = dedupe(nfc(t["word"]) for t in vi)
+            words = dedupe(nfc(t["word"]) for t in vi)
+            head = _toks(" ".join({t.get("sense") or "" for t in vi}))
+            parent = next((x for x in senses if x["gloss"] == sense.get("parent")), None)
+            if parent is not None and "vi" not in parent and \
+                    len(head & _toks(parent["gloss"])) >= max(2, len(head & _toks(sense["gloss"])) + 1):
+                # the table is headed by the parent sense, but the dump hangs it on a sub-sense: big's
+                # "of a great size" (lớn, to, bự) on "Fat.", bother's "to annoy" (quấy rầy) on "Damn; curse."
+                parent["vi"] = words
+            else:
+                sense["vi"] = words
         senses.append(sense)
     vi_tr = []
     for t in rec.get("translations") or []:

@@ -3,7 +3,7 @@
 An English–English–Vietnamese learner's dictionary compiled from open sources. Every entry combines:
 
 - **English definitions** with usage labels (tr./intr., C/U, informal, obsolete…), examples with the headword in bold, synonyms/antonyms, derived terms and etymology (Wiktionary)
-- **Vietnamese meanings** by part of speech, with bilingual examples, idioms (thành ngữ) and specialist terms (kinh tế, kỹ thuật, y học, xây dựng…) (FVDP/OVDP, with vi.wiktionary as a fallback)
+- **Vietnamese meanings** by part of speech, with bilingual examples, and idioms (thành ngữ) (FVDP/OVDP, with vi.wiktionary as a fallback)
 - **Per-sense Vietnamese equivalents** (`→ ngân hàng`) taken from Wiktionary translation tables and aligned to the matching English sense
 - **UK / US IPA**, **CEFR level** per part of speech (CEFR-J A1–B2 + Octanove C1–C2), and a **frequency band** (1–5, from wordfreq)
 - **Inflection handling**: in GoldenDict, `went`, `children`, `ran` open an article that says *past of go [A1]* with a short Vietnamese and English digest and a link to the lemma. On CrossInk, which cannot follow links, `cats`, `went`, `children` open the full lemma article under a "→ cat" line, and forms with meanings of their own (`taken`, `disgusting`) show those first, then the lemma's article
@@ -23,11 +23,11 @@ Ready-to-use builds are on the [Releases page](https://github.com/quangnd159/eve
 
 | Target | Folder | Size | Contents |
 |---|---|---|---|
-| StarDict (full): GoldenDict, GoldenDict-ng, KOReader… | `dist/stardict/EVE/` (zip: `EVE-stardict.zip`) | 148 MB (zip 132 MB) | 942k headwords (incl. 255k specialist-only terms), `.syn` with 526k inflected forms, dictzip, typeset HTML (inline styles, so it never affects other dictionaries), clickable cross-links |
-| StarDict lite: CrossInk / CrossPoint Reader and other small e-readers | `dist/stardict-lite/EVE/` (zip: `EVE-stardict-lite.zip`) | 266 MB (zip 63 MB) | 687k headwords (tiers 1–3) + 543k inflected-form index rows that open the lemma's article, uncompressed `.dict`, pre-built `.oft`/`.cspt` accelerators, e-ink layout built from what CrossInk renders (bold/underlined headings, numbered English senses, bulleted Vietnamese, indented examples) |
-| Canonical dataset | `dataset/eve.jsonl.gz`, `dataset/eve.sqlite` | 103 MB / 722 MB | Source of truth for every export. See [docs/SCHEMA.md](docs/SCHEMA.md) |
+| StarDict (full): GoldenDict, GoldenDict-ng, KOReader… | `dist/stardict/EVE/` (zip: `EVE-stardict.zip`) | 129 MB (zip 117 MB) | 684k headwords, `.syn` with 528k inflected forms, dictzip, typeset HTML (inline styles, so it never affects other dictionaries), clickable cross-links |
+| StarDict lite: CrossInk / CrossPoint Reader and other small e-readers | `dist/stardict-lite/EVE/` (zip: `EVE-stardict-lite.zip`) | 245 MB (zip 59 MB) | 668k headwords + 544k inflected-form index rows that open the lemma's article, uncompressed `.dict`, pre-built `.oft`/`.cspt` accelerators, e-ink layout built from what CrossInk renders (bold/underlined headings, numbered English senses, bulleted Vietnamese, indented examples) |
+| Canonical dataset | `dataset/eve.jsonl.gz`, `dataset/eve.sqlite` | 93 MB / 608 MB | Source of truth for every export. See [docs/SCHEMA.md](docs/SCHEMA.md) |
 
-The lite folder is bigger on disk than the full one even though it has less content. The full build compresses its articles with dictzip. The lite build stores them uncompressed, so the e-reader can read an article straight from the SD card without unpacking it in its small memory. It also stores a second copy of the lemma's article for about 17,000 inflected forms with meanings of their own (*taken*, *disgusting*), because CrossInk can't follow links. Because uncompressed text zips well, the lite download is still the smaller one: about 63 MB against 132 MB.
+The lite folder is bigger on disk than the full one even though it has less content. The full build compresses its articles with dictzip. The lite build stores them uncompressed, so the e-reader can read an article straight from the SD card without unpacking it in its small memory. It also stores a second copy of the lemma's article for about 9,100 inflected forms with meanings of their own (*taken*, *disgusting*), because CrossInk can't follow links. Because uncompressed text zips well, the lite download is still the smaller one: about 59 MB against 117 MB.
 
 ### Install in GoldenDict
 1. Unzip `dist/stardict/EVE-stardict.zip` into a folder GoldenDict scans (Edit → Dictionaries → Sources → Files, tick *Recursive*).
@@ -82,15 +82,14 @@ sources/ ──parse_*.py, colloc_*.py──▶ build/intermediate/ ──merge.
 ### Adding another format
 Read `dataset/eve.sqlite` (or stream `eve.jsonl.gz`) and write an exporter beside `export_stardict.py`. Good next candidates are Kindle (KF8 dictionary), Kobo (dicthtml), Yomitan (JSON), MDict (`.mdx`) and Anki decks built from tier 1 + CEFR. To reuse the HTML, call `render(entry, profile, lookup)` with a new `Profile`.
 
-### Tiers (used to pick what each export contains)
+### Tiers (used to decide which words get collocations, word families and CMUdict pronunciations)
 | Tier | Rule | Count |
 |---|---|---|
-| 1 core | in a CEFR list, or single word with Zipf ≥ 3 | 34,244 |
-| 2 common | single word with Zipf ≥ 1.5, or a phrase with both English and Vietnamese content | 93,407 |
-| 3 extended | has English definitions or general Vietnamese meanings | 559,657 |
-| 4 specialist | only FVDP specialist-field terms | 254,887 |
+| 1 core | in a CEFR list, or single word with Zipf ≥ 3 | 33,711 |
+| 2 common | single word with Zipf ≥ 1.5, or a phrase with both English and Vietnamese content | 92,607 |
+| 3 extended | has English definitions or general Vietnamese meanings | 557,368 |
 
-The full StarDict build has tiers 1–4. The lite build has tiers 1–3.
+Both builds have the same headwords. FVDP's specialist glossaries (kinh tế, kỹ thuật…) are not used: in a hand check, about one in eight terms was wrong or doubtful. See [docs/BUILD.md](docs/BUILD.md).
 
 ## Sources & licences
 
@@ -98,7 +97,7 @@ The full StarDict build has tiers 1–4. The lite build has tiers 1–3.
 |---|---|---|
 | English Wiktionary via [Wiktextract/kaikki.org](https://kaikki.org/dictionary/English/) | CC BY-SA 4.0 / GFDL | definitions, examples, IPA, forms, synonyms, etymology, per-sense Vietnamese |
 | Vietnamese Wiktionary via [kaikki.org](https://kaikki.org/viwiktionary/) | CC BY-SA 4.0 / GFDL | fallback Vietnamese meanings |
-| [FVDP / OVDP Anh-Việt](https://sourceforge.net/projects/ovdp/) (Hồ Ngọc Đức et al.) | GPL-2.0 | Vietnamese meanings, bilingual examples, idioms, specialist terms |
+| [FVDP / OVDP Anh-Việt](https://sourceforge.net/projects/ovdp/) (Hồ Ngọc Đức et al.) | GPL-2.0 | Vietnamese meanings, bilingual examples, idioms |
 | [CEFR-J Wordlist 1.5](https://github.com/openlanguageprofiles/olp-en-cefrj) (Tono Laboratory, TUFS) | free with citation | CEFR A1–B2 |
 | [Octanove Vocabulary Profile C1/C2](https://github.com/openlanguageprofiles/olp-en-cefrj) | CC BY-SA 4.0 | CEFR C1–C2 |
 | [wordfreq](https://github.com/rspeer/wordfreq) | Apache-2.0 code, CC BY-SA 4.0 data | frequency bands |
@@ -113,7 +112,7 @@ The full StarDict build has tiers 1–4. The lite build has tiers 1–3.
 **Dictionary content:** the built dictionaries and dataset combine GPL-2.0 and CC BY-SA material. Personal use is fine. If you redistribute it, keep these attributions, ship this README, and offer the build scripts and sources. `sources/SOURCES.json` records exact URLs and retrieval dates, and the dataset's first line (`_meta`) embeds the same information.
 
 ## Known limitations
-- FVDP dates from the 2000s. Some glosses are old-fashioned, some IPA uses the older Jones style (FVDP IPA is only shown when Wiktionary has none), and a few source lines are corrupted (these are filtered out).
+- FVDP dates from the 2000s. Some glosses are old-fashioned, and a few source lines are corrupted (these are filtered out). Its pronunciations are not used at all: about one in five sampled was wrong or garbled, so a word without a Wiktionary or confirmed CMUdict pronunciation shows none.
 - CEFR covers about 8.8k headwords. No level is estimated for words outside those lists.
 - Wiktionary's sense lists are exhaustive. The lite build shows the first 8 senses per part of speech, skips obsolete/archaic senses when common ones exist, and notes "+N more senses".
 - Per-sense Vietnamese alignment matches translation-table glosses by word overlap, which is usually right but not always.

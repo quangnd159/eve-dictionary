@@ -17,7 +17,7 @@ from stardict import write_stardict
 
 DESCRIPTION = (
     "English–English–Vietnamese learner's dictionary: English definitions and examples (Wiktionary), "
-    "Vietnamese meanings with bilingual examples, idioms and specialist terms (FVDP/OVDP, vi.wiktionary), "
+    "Vietnamese meanings with bilingual examples, idioms (FVDP/OVDP, vi.wiktionary), "
     "UK/US IPA, CEFR levels (CEFR-J 1.5 + Octanove C1/C2), frequency bands (wordfreq).\n"
     "Licences: Wiktionary CC BY-SA 4.0/GFDL; FVDP GPL-2.0; Octanove CC BY-SA 4.0; CEFR-J free with citation "
     "(Tono Laboratory, TUFS). This compilation is distributed under GPL-2.0-or-later with CC BY-SA attribution. "
@@ -25,7 +25,7 @@ DESCRIPTION = (
 )
 
 TARGETS = {
-    "stardict": dict(profile=RICH, max_tier=4, folder="stardict/EVE", base="eve",
+    "stardict": dict(profile=RICH, max_tier=3, folder="stardict/EVE", base="eve",
                        bookname="EVE - từ điển Anh Anh Việt", compress=True,
                        use_syn=True, use_alias=False),
     "stardict-lite": dict(profile=LEAN, max_tier=3, folder="stardict-lite/EVE", base="eve",

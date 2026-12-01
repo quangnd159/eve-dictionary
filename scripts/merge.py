@@ -11,7 +11,9 @@ import re
 import sqlite3
 import sys
 import time
+import unicodedata
 from collections import defaultdict
+from functools import lru_cache
 
 from wordfreq import zipf_frequency
 
@@ -105,6 +107,10 @@ def attach_vi_translations(pe: dict):
         pe["vi_other"] = dedupe((t["word"] for t in leftovers))
 
 
+def _letters(s: str) -> str:
+    return " ".join(re.findall(r"[^\W_]+", s.lower()))
+
+
 def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
     pos_blocks = []
     for pe in wk:
@@ -125,25 +131,67 @@ def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
 
     # Vietnamese meanings: FVDP first, vi.wiktionary as fallback per POS
     vi_groups = []
+    # FVDP (like older Vietnamese grammars) files determiners as adjectives (tính từ): which "nào", this "này",
+    # my "của tôi". When Wiktionary has the word as a determiner and not as an adjective, they belong there.
+    has = {b["pos"] for b in pos_blocks if b["senses"]}
+    as_det = "determiner" in has and "adjective" not in has
     if fv:
         for g in fv["groups"]:
-            vi_groups.append({"pos": g["pos"], "pos_vi": g["pos_vi"], "meanings": g["meanings"], "source": "fvdp"})
+            pos = "determiner" if as_det and g["pos"] == "adjective" else g["pos"]
+            vi_groups.append({"pos": pos, "pos_vi": g["pos_vi"], "meanings": g["meanings"], "source": "fvdp"})
     fv_pos = {g["pos"] for g in vi_groups}
     for e in vw or []:
+        e = {**e, "pos": "determiner" if as_det and e["pos"] == "adjective" else e["pos"]}
         if e["pos"] in fv_pos and fv:
             continue
-        vi_groups.append({"pos": e["pos"], "pos_vi": e.get("pos_vi"), "meanings": e["meanings"], "source": "wiktionary-vi"})
+        # attestation notes for old spellings ("bắp (theo Ainsworth)") are not translations
+        ms = [m for m in e["meanings"] if not re.search(r"\(theo [A-Z]", m["vi"])]
+        # Its English examples, when they are the English sense's own, show which sense a meaning translates
+        # (this, interjection: "cho biết sự chấp thuận…" with "— This!"). Untranslated, they only repeat it.
+        shared = {_letters(x["en"]) for m in ms for x in m.get("examples") or []}
+        ms = [{**m, "examples": [x for x in m.get("examples") or [] if x.get("vi")]} for m in ms]
+        for m in ms:
+            if not m["examples"]:
+                del m["examples"]
+        if ms:
+            vi_groups.append({"pos": e["pos"], "pos_vi": e.get("pos_vi"), "meanings": ms, "source": "wiktionary-vi",
+                              "shared": shared})
 
     def syllables(texts):
         return {t for x in texts for t in re.findall(r"\w+", x.lower()) if len(t) > 1}
 
-    used = set()
-    for g in vi_groups:
-        cands = [b for b in pos_blocks if b["pos"] == g["pos"]]
+    def web_only(b):
+        # FVDP and the vi.wiktionary pages copied from it predate social media: their Vietnamese can't
+        # describe a block that is only an Internet sense (sus "to suspend an account" ≠ "phát hiện ra")
+        return bool(b["senses"]) and all("Internet" in (x.get("tags") or []) for x in b["senses"])
+
+    vi_only = {}  # pos -> the block holding Vietnamese that no etymology confirms
+
+    def unpaired(pos):
+        if pos not in vi_only:
+            blk = {"pos": pos or "other", "source": [], "senses": []}
+            at = next((i for i, x in enumerate(pos_blocks) if x["pos"] == pos), len(pos_blocks))
+            pos_blocks.insert(at, blk)
+            vi_only[pos] = blk
+        return vi_only[pos]
+
+    def block_examples(b):
+        return {_letters(x if isinstance(x, str) else x.get("text") or x.get("en") or "")
+                for s in b["senses"] for x in s.get("examples") or []}
+
+    for order, g in enumerate(vi_groups):
+        cands = [b for b in pos_blocks if b["pos"] == g["pos"] and b["senses"] and not web_only(b)]
+        same = [b for b in pos_blocks if b["pos"] == g["pos"] and b["senses"] and g.get("shared", set()) & block_examples(b)]
         target = None
-        if len(cands) > 1:
-            # homographs (bank = money / river): pick the etymology block whose own Vietnamese
-            # translations (from Wiktionary) overlap the group's meanings most
+        if len(same) == 1:
+            target = same[0]
+        elif len(cands) == 1:
+            target = cands[0]
+        elif cands:
+            # homographs (bank = money / river): the etymology block whose own Vietnamese translations
+            # (from Wiktionary) overlap the group's meanings most. Without overlap, any choice is a guess
+            # (first block: retort "bình cổ cong" ≠ "a witty reply"; most current: bun "chú thỏ" ≠ "a joint"),
+            # so the group stands on its own, ahead of the etymologies, without an English pairing.
             gs = syllables(m["vi"] for m in g["meanings"][:6])
             scored = [(len(gs & syllables([v for s in b["senses"] for v in s.get("vi", [])] + b.get("vi_other", []))), -i, b)
                       for i, b in enumerate(cands) if "vi" not in b]
@@ -151,14 +199,8 @@ def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
             if scored and scored[0][0] > 0:
                 target = scored[0][2]
         if target is None:
-            target = next((b for b in cands if id(b) not in used and "vi" not in b), None)
-        if target is None:
-            target = next((b for b in pos_blocks if b["pos"] == g["pos"]), None)
-        if target is None:
-            target = {"pos": g["pos"] or "other", "source": [], "senses": []}
-            pos_blocks.append(target)
-        used.add(id(target))
-        target.setdefault("vi", []).append({k: g[k] for k in ("pos_vi", "meanings", "source") if g.get(k)})
+            target = unpaired(g["pos"])
+        target.setdefault("vi", []).append({**{k: g[k] for k in ("pos_vi", "meanings", "source") if g.get(k)}, "order": order})
         if g["source"] not in target["source"]:
             target["source"].append(g["source"])
 
@@ -191,12 +233,16 @@ def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
         for k in ("uk", "us"):
             if ipa_any.get(k):
                 ipa[k] = ipa_any[k][0]
-    if not ipa and fv and fv.get("ipa"):
-        ipa["uk"] = fv["ipa"]
+    # FVDP's own transcriptions are not used: about one in five sampled was another word's (incompliant
+    # "/ˌinkəmˈplaiəbl/"), lost symbols in the source font (unwitting "/nˈwiti/") or is in an outdated style
+    # (enfold "/inˈfould/"). No pronunciation is better than a wrong one.
     if not ipa and vw:
         for e in vw:
-            if e.get("ipa"):
-                ipa["uk"] = e["ipa"][0] if e["ipa"][0].startswith("/") else f"/{e['ipa'][0]}/"
+            v = (e.get("ipa") or [""])[0]
+            # IPA only: not a respelling ("bĭl'yən", "răn'dəm") and not FVDP's transcription copied over
+            if v and not re.search(r"[ăĭŏŭĕāēīōū'’:]", v) and not (fv and fv.get("ipa") and
+                                                                v.strip("/[] ") == fv["ipa"].strip("/[] ")):
+                ipa["uk"] = v if v.startswith("/") else f"/{v}/"
                 break
     hy = next((b.pop("hyphenation") for b in pos_blocks if b.get("hyphenation")), None)
     for b in pos_blocks:
@@ -219,8 +265,10 @@ def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
     if fv:
         if fv.get("idioms"):
             entry["idioms"] = fv["idioms"]
-        if fv.get("specialist"):
-            entry["specialist"] = fv["specialist"]
+        # FVDP's specialist glossaries (kinh tế, kỹ thuật…) are not used. On a general word they are unordered,
+        # tied to no meaning and sometimes wrong (artificial: "thụ tinh nhân tạo", which is artificial insemination;
+        # bank: "băng nhóm", a gang). As entries of their own, about one in eight sampled terms is wrong or doubtful
+        # (on-floor transactions: "sở giao dịch", the exchange itself; dusk effect: "chu kỳ nén lạnh").
         if fv.get("see"):
             entry["see"] = fv["see"]
     srcs = sorted({s for b in pos_blocks for s in b["source"]} | ({"fvdp"} if fv else set()) | ({"cefr"} if cefr else set()))
@@ -229,7 +277,7 @@ def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
 
 
 def tier_of(e) -> int:
-    """1 core, 2 common, 3 extended, 4 specialist-only."""
+    """1 core, 2 common, 3 extended."""
     z = e["frequency"]["zipf"]
     has_en = any(b["senses"] for b in e["pos"])
     has_gen_vi = any(b.get("vi") for b in e["pos"]) or e.get("idioms")
@@ -245,9 +293,78 @@ def tier_of(e) -> int:
             return 1
         if z >= 1.5 or (has_en and has_gen_vi):
             return 2
-    if has_en or has_gen_vi:
-        return 3
-    return 4
+    return 3
+
+
+VI_LETTERS = re.compile(r"[đĐơƠưƯăĂ\u1ea0-\u1ef9]")
+FVDP_MOJIBAKE = re.compile(r"[a-z][íóúý](?:s|ng|n)?\b.* |\s.*[a-z][íóúý](?:s|ng|n)?\b")  # "avogadrós number"
+
+
+def not_english(w: str) -> bool:
+    """Vietnamese Wiktionary also files Vietnamese words ("chiến tranh", "phở"), other scripts ("πίτσα", "白宮") and
+    FVDP's mojibake ("other thíng equal") under English. Used only for words no English source has."""
+    if VI_LETTERS.search(w) or FVDP_MOJIBAKE.search(w):
+        return True
+    return any(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in w)
+
+
+def clean_fvdp(fvdp: dict, known: set) -> dict:
+    """Headwords only FVDP has get extra scrutiny: its economics/IT glossaries were converted with a
+    Vietnamese input method, which mangled some English ("Threshold analysí", "Faradaýs law",
+    "data definition language (ĐL)"), and they duplicate common words in capitals ("Concentration")."""
+    from parse_fvdp import merge as fv_merge
+    glossary = re.compile(r"\((Econ|Tech)\)")
+    out, fold = {}, []
+    for w, r in fvdp.items():
+        if w in known:
+            out[w] = r
+        elif "=" in w:
+            continue  # "access rate = access speed"
+        elif w.lower() != w and (w.lower() in known or w.lower() in fvdp):
+            ms = [m["vi"] for g in r["groups"] for m in g["meanings"]]
+            if not (ms and all(glossary.match(m) for m in ms)):  # else: a glossary copy of a common word
+                fold.append(r)
+        else:
+            out[w] = r
+    for r in fold:
+        low = r["word"].lower()
+        base = out.get(low) or {"word": low, "ipa": None, "groups": [], "idioms": [], "specialist": []}
+        out[low] = fv_merge(json.loads(json.dumps(base)), r)
+    for r in out.values():
+        secs = {}
+        for sec in r.get("specialist") or []:
+            k = (sec["domain"], sec["field"])
+            secs[k] = secs.get(k) or {**sec, "terms": []}
+            secs[k]["terms"] = dedupe(secs[k]["terms"] + sec["terms"])
+        if r.get("specialist"):
+            r["specialist"] = list(secs.values())
+    return out
+
+
+def drop_english_typos(fvdp: dict, vocab: set) -> int:
+    """FVDP's English idioms and example sentences carry typos ("to lock the stablw door after the horse has
+    been stolen", "the reek of tobaco", "sauce for the goose is suace for the gander"): about 2% of both.
+    An idiom or example goes when one of its words is unknown to wordfreq and to English Wiktionary (which
+    still knows the rare real ones: kailyard, dimissory, jugful)."""
+    @lru_cache(maxsize=None)
+    def ok(t):
+        lo = t.lower()
+        return zipf_frequency(t, "en") > 0 or lo in vocab or lo.split("'")[0] in vocab
+    def clean(s):
+        return all(ok(t) for t in re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", s))
+    n = 0
+    for r in fvdp.values():
+        for i in r.get("idioms") or []:
+            if i["phrase"].count("[") != i["phrase"].count("]"):
+                i["phrase"] = clean_space(re.sub(r"[\[\]]", "", i["phrase"]))   # "to save one's neck]"
+        kept = [i for i in r.get("idioms") or [] if clean(i["phrase"])]
+        n += len(r.get("idioms") or []) - len(kept)
+        r["idioms"] = kept
+        for m in [m for g in r["groups"] for m in g["meanings"]] + [m for i in kept for m in i["meanings"]]:
+            ex = [e for e in m.get("examples") or [] if clean(e["en"])]
+            n += len(m.get("examples") or []) - len(ex)
+            m["examples"] = ex
+    return n
 
 
 def main():
@@ -258,6 +375,19 @@ def main():
         viw[r["word"]].append(r)
     cefr = {r["word"]: r for r in read_jsonl(INTER / "cefr.jsonl.gz")}
     wk, form_ptr, infl, zcache, ipa_any = load_wiktionary()
+    fvdp = clean_fvdp(fvdp, set(wk) | set(viw))
+    en_vocab = {w.lower() for w in wk} | {f.lower() for f in form_ptr} | {f.lower() for fs in infl.values() for f in fs}
+    print(f"  fvdp idioms/examples dropped for English typos: {drop_english_typos(fvdp, en_vocab):,}", file=sys.stderr)
+    for w in [w for w in viw if w not in wk and w not in fvdp and not_english(w)]:
+        del viw[w]
+    # Vietnamese Wiktionary imported FVDP, including the accented headwords that carry another word's article
+    # (début: "khéo tay", séance: "khiêu dâm"); its Vietnamese for those headwords is not used either
+    for w in json.loads((INTER / "fvdp_rejected.json").read_text()):
+        viw.pop(w, None)
+    # It also copied FVDP's damage: arse "kho chứa vũ khí đạn dược" (arsenal's article), unsurpassed "không
+    # trội hn". Where FVDP's article lost letters or carries the next word's, its copy is not a fallback either.
+    for w in json.loads((INTER / "fvdp_damaged.json").read_text()):
+        viw.pop(w, None)
     print(f"  wiktionary words: {len(wk):,}  fvdp: {len(fvdp):,}  vi-wikt: {len(viw):,}  cefr: {len(cefr):,}", file=sys.stderr)
 
     words = set(wk) | set(fvdp) | set(viw)
@@ -306,7 +436,7 @@ def main():
         if z is None:
             z = zipf_frequency(w, "en")
         e = build_entry(w, wk.get(w, []), fvdp.get(w), viw.get(w), cefr_by_word.get(w), z, ipa_any.get(w))
-        if not e["pos"] and not e.get("idioms") and not e.get("specialist"):
+        if not e["pos"] and not e.get("idioms"):
             continue
         if w in form_of:
             e["form_of"] = form_of[w][:4]
@@ -327,6 +457,11 @@ def main():
     for lemma, fs in lemma_forms.items():
         if lemma in byword:
             byword[lemma]["lookup_forms"] = sorted(set(fs))[:60]
+            # forms only another page links here, not listed on the lemma's own page (toll claims to be a past
+            # participle of tell; tell lists told)
+            claimed = sorted(f for f in set(fs) if f not in infl.get(lemma, ()))
+            if claimed:
+                byword[lemma]["claimed_forms"] = claimed[:60]
 
     print("enriching…", file=sys.stderr)
     for step in (lambda: cleanup(byword), lambda: attach_examples(byword, forms), lambda: fill_ipa(byword),

@@ -51,7 +51,7 @@ sources/corpus/finewiki-en-%.parquet:
 sources/corpus/fineweb-edu-%.parquet:
 	mkdir -p $(@D) && $(FETCH) https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu/resolve/main/sample/10BT/$*.parquet $@ 12
 
-$(INTER)/fvdp.jsonl.gz: $(FVDP_ZIP) scripts/parse_fvdp.py | .venv/bin/python
+$(INTER)/fvdp.jsonl.gz: $(FVDP_ZIP) scripts/parse_fvdp.py scripts/fvdp_repair.py | .venv/bin/python
 	$(PY) scripts/parse_fvdp.py
 $(INTER)/wiktionary_en.jsonl.gz: $(KAIKKI_EN) scripts/parse_wiktionary_en.py | .venv/bin/python
 	$(PY) scripts/parse_wiktionary_en.py
