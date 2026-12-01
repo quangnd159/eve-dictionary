@@ -3,7 +3,7 @@
 An English–English–Vietnamese learner's dictionary compiled from open sources. Every entry combines:
 
 - **English definitions** with usage labels (tr./intr., C/U, informal, obsolete…), examples with the headword in bold, synonyms/antonyms, derived terms and etymology (Wiktionary)
-- **Vietnamese meanings** by part of speech, with bilingual examples, and idioms (thành ngữ) (FVDP/OVDP, with vi.wiktionary as a fallback)
+- **Vietnamese meanings** by part of speech, with bilingual examples and idioms (thành ngữ), from FVDP/OVDP with vi.wiktionary as a fallback
 - **Per-sense Vietnamese equivalents** (`→ ngân hàng`) taken from Wiktionary translation tables and aligned to the matching English sense
 - **UK / US IPA**, **CEFR level** per part of speech (CEFR-J A1–B2 + Octanove C1–C2), and a **frequency band** (1–5, from wordfreq)
 - **Inflection handling**: in GoldenDict, `went`, `children`, `ran` open an article that says *past of go [A1]* with a short Vietnamese and English digest and a link to the lemma. On CrossInk, which cannot follow links, `cats`, `went`, `children` open the full lemma article under a "→ cat" line, and forms with meanings of their own (`taken`, `disgusting`) show those first, then the lemma's article
@@ -63,6 +63,7 @@ sources/ ──parse_*.py, colloc_*.py──▶ build/intermediate/ ──merge.
 ```
 
 - `parse_fvdp.py`: parses the OVDP Anh-Việt StarDict markup (`@ * - = !`), drops corrupted lines and merges duplicate headwords
+- `fvdp_repair.py`: restores the two stretches of FVDP that lost "ả", "ơ" and "ã", and drops article endings cut off mid-word
 - `parse_wiktionary_en.py`: condenses 1.5M Wiktextract records: senses, examples, IPA, forms, translations
 - `parse_wiktionary_vi.py`: English entries from Vietnamese Wiktionary
 - `parse_cefr.py`: CEFR-J + Octanove lists, levels by part of speech
@@ -112,7 +113,7 @@ Both builds have the same headwords. FVDP's specialist glossaries (kinh tế, k�
 **Dictionary content:** the built dictionaries and dataset combine GPL-2.0 and CC BY-SA material. Personal use is fine. If you redistribute it, keep these attributions, ship this README, and offer the build scripts and sources. `sources/SOURCES.json` records exact URLs and retrieval dates, and the dataset's first line (`_meta`) embeds the same information.
 
 ## Known limitations
-- FVDP dates from the 2000s. Some glosses are old-fashioned, and a few source lines are corrupted (these are filtered out). Its pronunciations are not used at all: about one in five sampled was wrong or garbled, so a word without a Wiktionary or confirmed CMUdict pronunciation shows none.
+- FVDP dates from the 2000s. Some glosses are old-fashioned, and some source text is damaged: two stretches lost three letters (repaired where the repair is clear, otherwise dropped), and some lines are cut off or garbled (dropped). Its pronunciations are not used at all: about one in five sampled was wrong or garbled, so a word without a Wiktionary or confirmed CMUdict pronunciation shows none.
 - CEFR covers about 8.8k headwords. No level is estimated for words outside those lists.
 - Wiktionary's sense lists are exhaustive. The lite build shows the first 8 senses per part of speech, skips obsolete/archaic senses when common ones exist, and notes "+N more senses".
 - Per-sense Vietnamese alignment matches translation-table glosses by word overlap, which is usually right but not always.
