@@ -1,1 +1,4 @@
 wordfreq>=3.1
+spacy>=3.8,<3.9
+pyarrow>=15
+en_core_web_trf @ https://github.com/explosion/spacy-models/releases/download/en_core_web_trf-3.8.0/en_core_web_trf-3.8.0-py3-none-any.whl

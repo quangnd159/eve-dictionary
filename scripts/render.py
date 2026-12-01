@@ -7,6 +7,7 @@ Two profiles:
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from html import escape as _esc
 
@@ -37,10 +38,12 @@ class Profile:
     max_special_terms: int
     etymology: bool
     drop_rare_senses: bool
+    max_bi_examples: int = 3  # Tatoeba English–Vietnamese sentences per part of speech
+    max_collocates: int = 6   # collocates shown per pattern
 
 
 RICH = Profile("rich", True, 60, 2, 220, 40, 3, 8, 40, 40, 20, 12, True, False)
-LEAN = Profile("lean", False, 8, 1, 140, 8, 1, 4, 10, 10, 2, 5, False, True)
+LEAN = Profile("lean", False, 8, 1, 140, 8, 1, 4, 10, 10, 2, 5, False, True, max_bi_examples=2, max_collocates=4)
 
 RARE = {"obsolete", "archaic", "dated", "rare", "historical"}
 TAG_LABEL = {
@@ -51,6 +54,7 @@ TAG_LABEL = {
 TAG_SKIP = {"comparable", "usually"}
 FORM_LABEL = [("3sg", ""), ("ing", ""), ("past", "past"), ("pp", "pp"), ("plural", "pl."),
               ("comparative", "comp."), ("superlative", "sup.")]
+POS_ABBR = {"verb": "v", "noun": "n", "adjective": "adj", "adverb": "adv"}
 FREQ_WORD = {5: "very common", 4: "common", 3: "less common", 2: "rare", 1: "very rare"}
 
 
@@ -118,13 +122,167 @@ def digest_parts(lemma: dict, p: Profile) -> tuple[str, str]:
     return vi, en
 
 
+# vi.wiktionary glosses that only restate the inflection ("số nhiều của cat", "quá khứ và phân từ quá khứ của leave")
+FORM_VI = re.compile(r"^(?:dạng|động từ|quá khứ|phân từ|số nhiều|so sánh|cấp so sánh)\b.*\bcủa \S+$")
+MINOR_TAGS = {"obsolete", "archaic", "dated", "rare", "dialectal", "nonstandard"}
+
+
+def form_gloss_block(b: dict) -> bool:
+    """A POS block that only says 'this is an inflection of X' (already shown by the form-of line)."""
+    vis = [m["vi"] for g in b.get("vi") or [] for m in g["meanings"]]
+    return not b.get("senses") and not b.get("examples_vi") and bool(vis) and all(FORM_VI.match(v) for v in vis)
+
+
+def content_blocks(e: dict) -> list[dict]:
+    """POS blocks without the vi.wiktionary lines that only restate the inflection ("số nhiều của dog")."""
+    blocks = e.get("pos") or []
+    if not e.get("form_of"):
+        return blocks
+    out = []
+    for b in blocks:
+        if form_gloss_block(b):
+            continue
+        if any(FORM_VI.match(m["vi"]) for g in b.get("vi") or [] for m in g["meanings"]):
+            groups = [{**g, "meanings": [m for m in g["meanings"] if not FORM_VI.match(m["vi"])]} for g in b["vi"]]
+            b = {**b, "vi": [g for g in groups if g["meanings"]]}
+        out.append(b)
+    return out
+
+
+def own_part(e: dict, lem: dict) -> dict:
+    """An inflection's entry without what its lemma's article already shows: FVDP often copies the lemma's
+    meanings and idioms under irregular forms (taken, men). Used when the lemma's article follows."""
+    lvi = set(_vi_meanings(lem))
+    lid = {i["phrase"] for i in lem.get("idioms") or []}
+    lterms = {t for s in lem.get("specialist") or [] for t in s["terms"]}
+    blocks = []
+    for b in content_blocks(e):
+        groups = [{**g, "meanings": [m for m in g["meanings"] if m["vi"] not in lvi]} for g in b.get("vi") or []]
+        b = {**b, "vi": [g for g in groups if g["meanings"]]}
+        if b["vi"] or b.get("senses") or b.get("examples_vi"):
+            blocks.append(b)
+    spec = [{**s, "terms": [t for t in s["terms"] if t not in lterms]} for s in e.get("specialist") or []]
+    return {**e, "form_of": e["form_of"], "pos": blocks,
+            "idioms": [i for i in e.get("idioms") or [] if i["phrase"] not in lid],
+            "specialist": [s for s in spec if s["terms"]]}
+
+
+INFLECTION_TAGS = {"plural", "past", "participle", "gerund", "present", "third-person", "singular", "indicative",
+                   "comparative", "superlative"}
+
+
+def _vi_meanings(e: dict) -> list[str]:
+    return [m["vi"] for b in e.get("pos") or [] for g in b.get("vi") or [] for m in g["meanings"]]
+
+
+def single_lemma(e: dict, lookup) -> str | None:
+    """The lemma, when an entry is an inflection (not a spelling variant) of exactly one shown word."""
+    targets = [lemma for lemma, _, lem in form_of_targets(e, lookup) if lem]
+    fo = (e.get("form_of") or [{}])[0]
+    if len(targets) == 1 and fo.get("lemma") == targets[0] and set(fo["tags"].split(",")) <= INFLECTION_TAGS:
+        return targets[0]
+    return None
+
+
+def pure_form_lemma(e: dict, lookup) -> str | None:
+    """The lemma, when an entry is nothing but an inflection of one word (cats, went, children, kept):
+      * a single lemma, by an inflection (not a spelling variant or abbreviation, which keep their own card)
+      * no English sense of its own beyond obsolete/rare ones, no collocations
+      * whatever FVDP lists under the form repeats the lemma: ≥ 80% of its Vietnamese meanings, and all of its
+        idioms and specialist terms, are also under the lemma
+    Such an entry is better served by the lemma's full article (the lite build points the form at it)."""
+    if not e.get("form_of") or e.get("collocations"):
+        return None
+    lemma = single_lemma(e, lookup)
+    if not lemma:
+        return None
+    lem = lookup(lemma)
+    blocks = content_blocks(e)
+    if any(not MINOR_TAGS & set(s.get("tags") or []) for b in blocks for s in b.get("senses") or []):
+        return None
+    vis = [m["vi"] for b in blocks for g in b.get("vi") or [] for m in g["meanings"]]
+    if vis and sum(v in set(_vi_meanings(lem)) for v in vis) < 0.8 * len(vis):
+        return None
+    if {i["phrase"] for i in e.get("idioms") or []} - {i["phrase"] for i in lem.get("idioms") or []}:
+        return None
+    terms = lambda x: {t for s in x.get("specialist") or [] for t in s["terms"]}
+    if terms(e) - terms(lem):
+        return None
+    return lemma
+
+
+FORM_TAG_LABEL = [({"gerund"}, "-ing form"), ({"participle", "present"}, "-ing form"),
+                  ({"participle", "past"}, "past participle"), ({"third-person"}, "3rd person singular"),
+                  ({"past"}, "past"), ({"plural"}, "plural"), ({"comparative"}, "comparative"),
+                  ({"superlative"}, "superlative")]
+
+
+# form-of links that are wordplay, register notes or Wiktionary bookkeeping, not grammar: "beach: euphemistic of
+# bitch", "ICU: Internet abbreviation of I see you", "boxer: attributive of boxers". Not shown on a word with meanings
+# of its own (on a bare pointer entry like "pls" the link is all there is).
+FORM_SKIP_TAGS = {"Internet", "slang", "euphemistic", "humorous", "offensive", "vulgar", "attributive",
+                  "feminine", "masculine", "childish", "pronunciation-spelling", "eye-dialect", "agent", "ellipsis",
+                  "dialectal", "noun-from-verb"}
+GRAMMAR_LABELS = {"plural", "past", "past participle", "-ing form", "3rd person singular", "comparative",
+                  "superlative", "old 2nd person form"}
+SPELLING_TAGS = {"alternative", "alt", "US", "UK", "Commonwealth", "British", "misspelling", "abbreviation",
+                 "initialism", "acronym", "clipping"}
+
+
+def form_label(tags: str) -> str:
+    """Wiktextract tag lists ("participle,past", "UK,alternative") as a learner reads them."""
+    t = set(tags.split(","))
+    if "second-person" in t:
+        return "old 2nd person form"  # thou art, thou goest
+    for need, label in FORM_TAG_LABEL:
+        if need <= t:
+            return label
+    if t & {"abbreviation", "initialism", "acronym", "clipping"}:
+        return "short for"
+    if "misspelling" in t:
+        return "misspelling"
+    if "US" in t:
+        return "US spelling"
+    if t & {"UK", "Commonwealth"}:
+        return "UK spelling"
+    if t & {"obsolete", "archaic", "dated"}:
+        return "old form"
+    if "diminutive" in t:
+        return "diminutive"
+    return "variant"  # alternative, alt, case variants, inflection, form
+
+
+def mass_noun(e: dict) -> bool:
+    """Every noun sense is uncountable (news, data): such a word is not used as anyone's plural."""
+    ss = [s for b in e.get("pos") or [] if b["pos"] == "noun" for s in b.get("senses") or []]
+    return len(ss) >= 2 and all("uncountable" in (s.get("tags") or []) for s in ss)  # (studies: 1 sense)
+
+
+def relation(label: str) -> str:
+    return label if label.endswith(" for") else label + " of"
+
+
 def form_of_targets(e: dict, lookup):
     for k, fo in enumerate((e.get("form_of") or [])[:2]):
+        if fo["tags"] == "plural" and mass_noun(e):
+            continue  # "news: plural of new" is etymology, not grammar
+        label, t = form_label(fo["tags"]), set(fo["tags"].split(","))
+        own = any(not MINOR_TAGS & set(x.get("tags") or []) for b in e.get("pos") or [] for x in b.get("senses") or [])
+        clean = [f for f in e["form_of"] if not set(f["tags"].split(",")) & FORM_SKIP_TAGS]
+        if (own or clean) and (t & FORM_SKIP_TAGS or ("singular" in t and not t & {"third-person", "second-person"})):
+            continue  # no "beach: euphemistic of bitch", "faux: singular of fauces", "ICU: short for I see you"
         lem = lookup(fo["lemma"]) if lookup else None
+        if label not in GRAMMAR_LABELS and lookup and own:
+            # on a word with meanings of its own, a variant / old form / abbreviation line must point to a more
+            # common word (not hoist -> hoise), and a link carrying only a rarity tag is not shown (quire -> choir
+            # "uncommon"). On a pure pointer entry (14th -> fourteenth) the link is the content and always stays.
+            if not lem or (lem.get("frequency") or {}).get("zipf", 0) < (e.get("frequency") or {}).get("zipf", 0):
+                continue
+            if not set(fo["tags"].split(",")) & SPELLING_TAGS:
+                continue
         if k and (not lem or lem["frequency"]["zipf"] < 3.0):
             continue  # second lemma only when it is a common word (skip e.g. Scots "rin" for "ran")
-        tags = fo["tags"] if fo["tags"] not in ("inflection", "form") else "form"
-        yield fo["lemma"], tags.replace(",", " "), lem
+        yield fo["lemma"], label, lem
 
 
 def phrase_pool(e: dict, limit: int) -> list[str]:
@@ -159,8 +317,8 @@ def sp(text: str, style: str) -> str:
     return f'<span style="{style}">{text}</span>'
 
 
-def a(word: str) -> str:
-    return f'<a href="bword://{attr(word)}" style="color:{LINK};text-decoration:none">{esc(word)}</a>'
+def a(word: str, text: str | None = None) -> str:
+    return f'<a href="bword://{attr(word)}" style="color:{LINK};text-decoration:none">{esc(text or word)}</a>'
 
 
 def links(words) -> str:
@@ -210,7 +368,7 @@ def rich_header(e: dict) -> str:
 def rich_form_of(e: dict, lookup) -> str:
     out = []
     for lemma, tags, lem in form_of_targets(e, lookup):
-        line = sp(esc(tags) + " of", f"color:{MUTED};font-style:italic") + f" <b>{a(lemma)}</b>"
+        line = sp(esc(relation(tags)), f"color:{MUTED};font-style:italic") + f" <b>{a(lemma)}</b>"
         if lem and lem.get("cefr"):
             line += " " + badge(lem["cefr"]["level"])
         if lem:
@@ -267,7 +425,7 @@ def rich_sense(s: dict, num: str | None, p: Profile) -> str:
     return hang(marker, body, 1.5, "margin:.2em 0 .35em")
 
 
-def rich_block(b: dict, p: Profile, *, first: bool, show_cefr: bool, ety: str | None) -> str:
+def rich_block(b: dict, p: Profile, *, first: bool, show_cefr: bool, ety: str | None, skip: frozenset = frozenset()) -> str:
     head = sp(esc(b["pos"]), f"color:{ACCENT};font-weight:700;font-style:italic;font-size:1.08em")
     vi_pos = VI_POS_LABEL.get(b["pos"])
     if vi_pos:
@@ -283,13 +441,20 @@ def rich_block(b: dict, p: Profile, *, first: bool, show_cefr: bool, ety: str | 
     ss = senses_filtered(b, p)
     for i, s in enumerate(ss, 1):
         out.append(rich_sense(s, None if len(ss) == 1 else str(i), p))
+    bis = (b.get("examples_vi") or [])[: p.max_bi_examples]
+    if bis:
+        items = "".join(
+            hang("›", bold_example({"text": x["en"], "bold": x["bold"]}) + f'<div style="color:{VI}">{esc(x["vi"])}</div>',
+                 .8, "margin-top:.2em")
+            for x in bis)
+        out.append(row("Ví dụ", "", "margin-top:.45em") + items)
     if b.get("vi_other"):
         out.append(row("also", sp(esc(", ".join(b["vi_other"][:10])), f"color:{VI}")))
     if b.get("synonyms"):
         out.append(row("Synonyms", links(b["synonyms"][: p.max_syn])))
     if b.get("antonyms"):
         out.append(row("Antonyms", links(b["antonyms"][: p.max_syn])))
-    words = [d for d in b.get("derived") or [] if " " not in d]
+    words = [d for d in b.get("derived") or [] if " " not in d and d not in skip]
     if words:
         out.append(row("Derived", links(words[:15])))
     if ety:
@@ -298,13 +463,33 @@ def rich_block(b: dict, p: Profile, *, first: bool, show_cefr: bool, ety: str | 
     return f'<div style="{style}">{"".join(x for x in out if x)}</div>'
 
 
+def rich_collocations(e: dict, p: Profile) -> str:
+    """One line per pattern ("verb + decision: make, take, reach") with one attested example per POS."""
+    out = []
+    multi = len(e["collocations"]) > 1
+    for pos, pats in e["collocations"].items():
+        lines, example = [], None
+        for label, items in pats.items():
+            lab = esc(label.replace("{w}", e["headword"]))
+            words = ", ".join(a(x.get("link", x["w"]), x.get("show")) for x in items[: p.max_collocates])
+            lines.append(hang("", sp(lab, f"color:{MUTED};font-style:italic") + "&ensp;" + words, 0, "margin-top:.1em"))
+            if example is None:
+                example = next((x["ex"] for x in items[:3] if x.get("ex")), None)
+        if example:
+            lines.append(hang("›", f"<i>{bold_example(example)}</i>", .8, f"color:{MUTED};margin-top:.15em"))
+        head = sp(esc(pos), f"color:{ACCENT};font-style:italic;font-size:.9em") if multi else ""
+        out.append((f'<div style="margin-top:.15em">{head}</div>' if head else "") + "".join(lines))
+    return row("Collocations", "") + "".join(out)
+
+
 def render_rich(e: dict, p: Profile, lookup=None) -> str:
     out = [rich_header(e), rich_form_of(e, lookup)]
-    blocks = e.get("pos") or []
+    blocks = content_blocks(e)
     level = (e.get("cefr") or {}).get("level")
     levels = {b["cefr"] for b in blocks if b.get("cefr")}
     show_cefr = len(levels) > 1 or bool(levels - {level})
 
+    family = frozenset(m["word"] for m in e.get("family") or [])
     etys = [b.get("etymology") for b in blocks] if p.etymology else []
     distinct = list(dict.fromkeys(x for x in etys if x))
     seen = set()
@@ -313,7 +498,7 @@ def render_rich(e: dict, p: Profile, lookup=None) -> str:
         if len(distinct) > 1 and etys[i] and etys[i] not in seen:
             ety = etys[i]
             seen.add(ety)
-        out.append(rich_block(b, p, first=i == 0, show_cefr=show_cefr, ety=ety))
+        out.append(rich_block(b, p, first=i == 0, show_cefr=show_cefr, ety=ety, skip=family))
 
     tail = []
     if e.get("idioms"):
@@ -321,6 +506,12 @@ def render_rich(e: dict, p: Profile, lookup=None) -> str:
             hang("•", f"<b>{esc(i['phrase'])}</b> " + sp(esc("; ".join(m["vi"] for m in i["meanings"][:3])), f"color:{VI}"), .9)
             for i in e["idioms"][: p.max_idioms])
         tail.append(row("Thành ngữ", "") + items)
+    if e.get("collocations"):
+        tail.append(rich_collocations(e, p))
+    if e.get("family"):
+        fam = ", ".join(a(m["word"]) + sp(" " + POS_ABBR.get(m["pos"], ""), f"color:{MUTED};font-style:italic;font-size:.85em")
+                        for m in e["family"])
+        tail.append(row("Word family", fam))
     ph = phrase_pool(e, p.max_phrases)
     if ph:
         tail.append(row("Phrases", links(ph)))
@@ -376,14 +567,14 @@ def lean_header(e: dict) -> str:
     return "".join(f"<div>{x}</div>" for x in lines)
 
 
-def lean_form_of(e: dict, lookup, p: Profile) -> str:
+def lean_form_of(e: dict, lookup, p: Profile, digest: bool = True) -> str:
     out = []
     for lemma, tags, lem in form_of_targets(e, lookup):
-        line = f"→ <i>{esc(tags)} of</i> <b>{esc(lemma)}</b>"
+        line = f"→ <i>{esc(relation(tags))}</i> <b>{esc(lemma)}</b>"
         if lem and lem.get("cefr"):
             line += f" · <b>{lem['cefr']['level']}</b>"
         out.append(f"<div>{line}</div>")
-        if lem:
+        if lem and digest:
             vi, en = digest_parts(lem, p)
             if vi:
                 out.append(lean_quote("• " + esc(vi)))
@@ -427,6 +618,12 @@ def lean_block(b: dict, p: Profile, show_cefr: bool) -> str:
     hidden = len(b.get("senses") or []) - len(ss)
     if hidden > 0:
         out.append(f"<div><i>+{hidden} more {'sense' if hidden == 1 else 'senses'}</i></div>")
+    bis = (b.get("examples_vi") or [])[: p.max_bi_examples]
+    if bis:
+        out.append("<div><b>Ví dụ:</b></div>")
+        for x in bis:
+            out.append(lean_quote(f"<i>{bold_example({'text': x['en'], 'bold': x['bold']})}</i>"))
+            out.append(lean_quote(esc(x["vi"])))
     if b.get("vi_other"):
         out.append(f"<div><b>Also:</b> {esc(', '.join(b['vi_other'][:8]))}</div>")
     if b.get("synonyms"):
@@ -436,9 +633,9 @@ def lean_block(b: dict, p: Profile, show_cefr: bool) -> str:
     return "".join(out)
 
 
-def render_lean(e: dict, p: Profile, lookup=None) -> str:
-    out = [lean_header(e), lean_form_of(e, lookup, p)]
-    blocks = e.get("pos") or []
+def render_lean(e: dict, p: Profile, lookup=None, digest: bool = True) -> str:
+    out = [lean_header(e), lean_form_of(e, lookup, p, digest)]
+    blocks = content_blocks(e)
     level = (e.get("cefr") or {}).get("level")
     levels = {b["cefr"] for b in blocks if b.get("cefr")}
     show_cefr = len(levels) > 1 or bool(levels - {level})
@@ -447,6 +644,16 @@ def render_lean(e: dict, p: Profile, lookup=None) -> str:
         out.append("<div><b><u>THÀNH NGỮ</u></b></div>")
         out += [lean_quote(f"• <b>{esc(i['phrase'])}</b>: {esc('; '.join(m['vi'] for m in i['meanings'][:3]))}")
                 for i in e["idioms"][: p.max_idioms]]
+    if e.get("collocations"):
+        out.append("<div><b><u>COLLOCATIONS</u></b></div>")
+        for pos, pats in e["collocations"].items():
+            for label, items in pats.items():
+                lab = label.replace("{w}", e["headword"])
+                words = ", ".join(esc(x.get("show", x["w"])) for x in items[: p.max_collocates])
+                out.append(lean_quote(f"<i>{esc(lab)}:</i> {words}"))
+    if e.get("family"):
+        fam = ", ".join(f"{esc(m['word'])} <i>{POS_ABBR.get(m['pos'], '')}</i>" for m in e["family"])
+        out.append(f"<div><b>Word family:</b> {fam}</div>")
     ph = phrase_pool(e, p.max_phrases)
     if ph:
         out.append(f"<div><b><u>PHRASES</u></b></div>{lean_quote(esc(', '.join(ph)))}")

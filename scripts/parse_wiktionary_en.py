@@ -9,6 +9,8 @@ import re
 import sys
 from collections import defaultdict
 
+from wordfreq import zipf_frequency
+
 from common import INTER, SOURCES, canon_pos, clean_space, dedupe, nfc, read_jsonl, write_jsonl
 
 SRC = SOURCES / "kaikki-en" / "kaikki.org-dictionary-English.jsonl.gz"
@@ -83,23 +85,37 @@ INFL_TAGS = {"plural", "past", "participle", "present", "comparative", "superlat
 POS_FORMS = {"noun": {"plural"}, "verb": {"3sg", "ing", "past", "pp"}, "adjective": {"comparative", "superlative"}, "adverb": {"comparative", "superlative"}}
 
 
+MARKED_FORM_TAGS = {"nonstandard", "archaic", "obsolete", "rare", "dialectal", "proscribed", "humorous"}
+
+
 def key_forms(forms, word, pos):
-    res = {}
+    res, cands = {}, {}
     allowed = POS_FORMS.get(pos, set())
     allf = []
     for f in forms or []:
         form = f.get("form", "")
         tags = set(f.get("tags") or [])
-        if not form or tags & FORM_TAGS_SKIP or form in ("-", "no-table-tags") or form == word:
+        if not form or tags & FORM_TAGS_SKIP or form in ("-", "no-table-tags"):
             continue
         if f.get("source") in ("conjugation", "declension") and len(tags) > 3:
             continue
         if not tags & INFL_TAGS:
             continue
-        allf.append({"form": nfc(form), "tags": sorted(tags)})
+        if form != word:  # come, put, cut: the participle equals the word; a candidate, not a lookup form
+            allf.append({"form": nfc(form), "tags": sorted(tags)})
         for need, label in KEY_FORM_TAGS:
-            if label in allowed and need <= tags and label not in res and not ({"participle"} & tags and label == "past" and "participle" not in need):
-                res[label] = nfc(form)
+            if label in allowed and need <= tags and not ({"participle"} & tags and label == "past" and "participle" not in need):
+                cands.setdefault(label, []).append((nfc(form), tags))
+    for label, cs in cands.items():
+        std = [c for c in cs if not c[1] & MARKED_FORM_TAGS] or cs  # badder, more bad (nonstandard) never beat worse
+        if label in ("comparative", "superlative") and len(std) > 1:
+            # Wiktionary often lists a coined one-word form first (disgustinger, lovingest): use it only when
+            # people actually write it, otherwise the periphrastic "more/most ..." form
+            words = [c for c in std if " " not in c[0]]
+            phr = [c for c in std if c[0].startswith(("more ", "most "))]
+            if words and phr and zipf_frequency(words[0][0], "en") < 1.0:
+                std = phr
+        res[label] = std[0][0]
     return res, allf
 
 

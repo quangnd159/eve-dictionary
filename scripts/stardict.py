@@ -41,22 +41,28 @@ def write_dictzip(raw: bytes, path: Path, chunk: int = 58315) -> None:
 def write_stardict(out_dir: Path, basename: str, articles, synonyms=(), aliases=(), *,
                    bookname: str, description: str, author: str = "", website: str = "",
                    compress: bool = True) -> dict:
-    """articles: iterable of (headword, html). synonyms: (alt, headword) -> .syn.
-    aliases: (alt, headword) -> extra .idx rows pointing at the headword's article bytes."""
+    """articles: iterable of (headword, html) or (headword, html, lead). synonyms: (alt, headword) -> .syn.
+    aliases: (alt, headword) -> extra .idx rows pointing at the headword's article bytes. When an article has a
+    lead (e.g. "→ cat"), it is stored just before the article: the headword's row skips it, alias rows include it,
+    so an inflected form opens the full lemma article under a one-line pointer at no extra size."""
     out_dir.mkdir(parents=True, exist_ok=True)
     data = bytearray()
     loc: dict[str, tuple[int, int]] = {}
-    for word, html in articles:
+    led: dict[str, tuple[int, int]] = {}
+    for word, html, *lead in articles:
         b = html.encode("utf-8")
         if word in loc:
             continue
-        loc[word] = (len(data), len(b))
-        data += b
+        lb = lead[0].encode("utf-8") if lead and lead[0] else b""
+        if lb:
+            led[word] = (len(data), len(lb) + len(b))
+        loc[word] = (len(data) + len(lb), len(b))
+        data += lb + b
     rows = [(w, o, s) for w, (o, s) in loc.items()]
     n_alias = 0
     for alt, head in aliases:
         if alt not in loc and head in loc:
-            o, s = loc[head]
+            o, s = led.get(head, loc[head])
             rows.append((alt, o, s))
             loc.setdefault(alt, (o, s))
             n_alias += 1

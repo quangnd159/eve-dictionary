@@ -6,8 +6,14 @@ An English–English–Vietnamese learner's dictionary compiled from open source
 - **Vietnamese meanings** by part of speech, with bilingual examples, idioms (thành ngữ) and specialist terms (kinh tế, kỹ thuật, y học, xây dựng…) (FVDP/OVDP, with vi.wiktionary as a fallback)
 - **Per-sense Vietnamese equivalents** (`→ ngân hàng`) taken from Wiktionary translation tables and aligned to the matching English sense
 - **UK / US IPA**, **CEFR level** per part of speech (CEFR-J A1–B2 + Octanove C1–C2), and a **frequency band** (1–5, from wordfreq)
-- **Inflection handling**: `went`, `children`, `ran` open an article that says *past of go [A1]* with a short Vietnamese and English digest of the lemma
+- **Inflection handling**: in GoldenDict, `went`, `children`, `ran` open an article that says *past of go [A1]* with a short Vietnamese and English digest and a link to the lemma. On CrossInk, which cannot follow links, `cats`, `went`, `children` open the full lemma article under a "→ cat" line, and forms with meanings of their own (`taken`, `disgusting`) show those first, then the lemma's article
 - **Homograph alignment**: FVDP meanings are attached to the right etymology (*bank* money → "ngân hàng", *bank* river → "đê, bờ")
+- **Bilingual example sentences** from Tatoeba, written by native speakers, attached to the right part of speech and homograph (*"Let's discuss it together before reaching a **decision**." / "Chúng ta hãy cùng nhau thảo luận trước khi đưa ra quyết định."*)
+- **Collocations** mined from two independent corpora (Wikipedia and FineWeb-Edu): *verb + problem: solve, address, pose, overcome*; *adj + rain: heavy, torrential*; *depend + on*. Each comes with a real example sentence. 44,926 collocations on 8,043 entries. A hand audit of 300 random displayed items found 1 wrong and 7 weak, giving **99.7%** precision (97.3% if weak items count as errors). Every verdict is in [docs/collocation-audit.md](docs/collocation-audit.md)
+- **Word families** (*decide → decision, decisive*) from Open English WordNet, and **WordNet-confirmed synonyms**
+- **US IPA for inflected and derived words** (*smiled*, *additionally*) from CMUdict, used only when Wiktionary's IPA for the base word confirms it
+
+Every addition is filtered for correctness first. The rules and measured accuracy are in [docs/BUILD.md](docs/BUILD.md).
 
 ## Download
 
@@ -17,9 +23,11 @@ Ready-to-use builds are on the [Releases page](https://github.com/quangnd159/eve
 
 | Target | Folder | Size | Contents |
 |---|---|---|---|
-| StarDict (full): GoldenDict, GoldenDict-ng, KOReader… | `dist/stardict/EVE/` (zip: `EVE-stardict.zip`) | 146 MB | 942k headwords (incl. 255k specialist-only terms), `.syn` with 526k inflected forms, dictzip, typeset HTML (inline styles, so it never affects other dictionaries), clickable cross-links |
-| StarDict lite: CrossInk / CrossPoint Reader and other small e-readers | `dist/stardict-lite/EVE/` (zip: `EVE-stardict-lite.zip`) | 220 MB | 687k headwords (tiers 1–3) + 528k inflected-form index rows, uncompressed `.dict`, pre-built `.oft`/`.cspt` accelerators, e-ink layout built from what CrossInk renders (bold/underlined headings, numbered English senses, bulleted Vietnamese, indented examples) |
-| Canonical dataset | `dataset/eve.jsonl.gz`, `dataset/eve.sqlite` | 113 MB / 693 MB | Source of truth for every export. See [docs/SCHEMA.md](docs/SCHEMA.md) |
+| StarDict (full): GoldenDict, GoldenDict-ng, KOReader… | `dist/stardict/EVE/` (zip: `EVE-stardict.zip`) | 148 MB (zip 132 MB) | 942k headwords (incl. 255k specialist-only terms), `.syn` with 526k inflected forms, dictzip, typeset HTML (inline styles, so it never affects other dictionaries), clickable cross-links |
+| StarDict lite: CrossInk / CrossPoint Reader and other small e-readers | `dist/stardict-lite/EVE/` (zip: `EVE-stardict-lite.zip`) | 266 MB (zip 63 MB) | 687k headwords (tiers 1–3) + 543k inflected-form index rows that open the lemma's article, uncompressed `.dict`, pre-built `.oft`/`.cspt` accelerators, e-ink layout built from what CrossInk renders (bold/underlined headings, numbered English senses, bulleted Vietnamese, indented examples) |
+| Canonical dataset | `dataset/eve.jsonl.gz`, `dataset/eve.sqlite` | 103 MB / 722 MB | Source of truth for every export. See [docs/SCHEMA.md](docs/SCHEMA.md) |
+
+The lite folder is bigger on disk than the full one even though it has less content. The full build compresses its articles with dictzip. The lite build stores them uncompressed, so the e-reader can read an article straight from the SD card without unpacking it in its small memory. It also stores a second copy of the lemma's article for about 17,000 inflected forms with meanings of their own (*taken*, *disgusting*), because CrossInk can't follow links. Because uncompressed text zips well, the lite download is still the smaller one: about 63 MB against 132 MB.
 
 ### Install in GoldenDict
 1. Unzip `dist/stardict/EVE-stardict.zip` into a folder GoldenDict scans (Edit → Dictionaries → Sources → Files, tick *Recursive*).
@@ -40,24 +48,34 @@ make dataset    # only rebuild dataset/
 make stardict-lite CROSSINK_TOOLS=/path/to/CrossInk/scripts/dictionary_tools.py
 ```
 
-Requires Python 3.11+ (a `.venv` with `wordfreq` is created automatically). The first `make` downloads ~570 MB of sources into `sources/`, using parallel range requests (`scripts/fetch_parallel.sh`).
+Requires Python 3.12 (a `.venv` with wordfreq, spaCy and its transformer model is created automatically). Collocation extraction parses corpus text with spaCy and is the only slow step (~5k tokens/s on an Apple-silicon GPU); see [docs/BUILD.md](docs/BUILD.md). The first `make` downloads ~570 MB of sources into `sources/`, using parallel range requests (`scripts/fetch_parallel.sh`).
 
 ## Architecture
 
+How each source is used, the acceptance rules and the measured accuracy are documented in **[docs/BUILD.md](docs/BUILD.md)**.
+
 ```
-sources/ ──parse_*.py──▶ build/intermediate/*.jsonl.gz ──merge.py──▶ dataset/eve.{jsonl.gz,sqlite}
-                                                                         │
-                                                       export_stardict.py + render.py profiles
-                                                                         ├─▶ dist/stardict/       (RICH profile)
-                                                                         └─▶ dist/stardict-lite/  (LEAN profile)
+sources/ ──parse_*.py, colloc_*.py──▶ build/intermediate/ ──merge.py + enrich_*.py──▶ dataset/eve.{jsonl.gz,sqlite}
+                                                                                          │
+                                                                        export_stardict.py + render.py profiles
+                                                                                          ├─▶ dist/stardict/       (RICH)
+                                                                                          └─▶ dist/stardict-lite/  (LEAN)
 ```
 
 - `parse_fvdp.py`: parses the OVDP Anh-Việt StarDict markup (`@ * - = !`), drops corrupted lines and merges duplicate headwords
 - `parse_wiktionary_en.py`: condenses 1.5M Wiktextract records: senses, examples, IPA, forms, translations
 - `parse_wiktionary_vi.py`: English entries from Vietnamese Wiktionary
 - `parse_cefr.py`: CEFR-J + Octanove lists, levels by part of speech
-- `merge.py`: one record per headword; aligns translations to senses and FVDP groups to etymologies; assigns tiers; builds the forms index
-- `render.py`: HTML profiles (`RICH`, `LEAN`). Sense, example and synonym limits are fields on `Profile`
+- `parse_tatoeba.py`: EN–VI sentence pairs from native speakers, without maintenance tags, parsed with spaCy
+- `parse_oewn.py`: Open English WordNet derivation links and synsets
+- `colloc_extract.py` / `colloc_score.py`: dependency-parsed corpus pairs → collocations validated in two corpora
+- `merge.py`: one record per headword; aligns translations to senses and FVDP groups to etymologies; assigns tiers; builds the forms index; then runs the `enrich_*` steps:
+  - `enrich_cleanup.py`: removes non-examples; keeps only WordNet-confirmed synonyms and common derived terms
+  - `enrich_examples.py`: attaches Tatoeba sentences to the right headword, part of speech and homograph
+  - `enrich_ipa.py` + `cmudict_ipa.py`: fills missing US IPA from CMUdict, only when a related word confirms it
+  - `enrich_family.py`: word families (decide → decision, decisive)
+  - `enrich_collocations.py`: attaches collocations whose two words are both common EVE entries
+- `render.py`: HTML profiles (`RICH`, `LEAN`). Sense, example, synonym and collocate limits are fields on `Profile`
 - `stardict.py`: dependency-free StarDict writer (idx/syn/ifo, dictzip with random-access table)
 - `verify_stardict.py`: re-reads the output as a client would (sort order, counts, syn ordinals, dictzip chunk decoding)
 
@@ -84,6 +102,11 @@ The full StarDict build has tiers 1–4. The lite build has tiers 1–3.
 | [CEFR-J Wordlist 1.5](https://github.com/openlanguageprofiles/olp-en-cefrj) (Tono Laboratory, TUFS) | free with citation | CEFR A1–B2 |
 | [Octanove Vocabulary Profile C1/C2](https://github.com/openlanguageprofiles/olp-en-cefrj) | CC BY-SA 4.0 | CEFR C1–C2 |
 | [wordfreq](https://github.com/rspeer/wordfreq) | Apache-2.0 code, CC BY-SA 4.0 data | frequency bands |
+| [Tatoeba](https://tatoeba.org) (EN–VI pairs by native speakers) | CC BY 2.0 FR | bilingual example sentences |
+| [CMUdict](https://github.com/cmusphinx/cmudict) | BSD-2-Clause | US IPA for inflected/derived words (only when confirmed by Wiktionary) |
+| [Open English WordNet 2025](https://github.com/globalwordnet/english-wordnet) | CC BY 4.0 | word families, synonym confirmation |
+| [FineWiki](https://huggingface.co/datasets/HuggingFaceFW/finewiki) (English Wikipedia) | CC BY-SA 4.0 / GFDL | collocations, collocation examples |
+| [FineWeb-Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu) | ODC-By 1.0 | collocations (second, independent corpus) |
 
 **Code:** the build scripts and docs are MIT-licensed (see [LICENSE](LICENSE)).
 

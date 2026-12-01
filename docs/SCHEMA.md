@@ -7,6 +7,7 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
 {
   "headword": "bank",                         // case-sensitive ("March" ≠ "march")
   "ipa": {"uk": "/bæŋk/", "us": "/bæŋk/"},    // Wiktionary; FVDP or vi.wiktionary only as fallback
+                                              // {"us": …, "src": "cmudict"} = CMUdict, confirmed by a related word's Wiktionary IPA
   "audio": ["https://upload.wikimedia.org/…mp3"],
   "hyphenation": "bank",
   "cefr": {"level": "A1", "by_pos": {"noun": "A1", "verb": "A2"}, "source": ["CEFR-J 1.5"]},
@@ -35,16 +36,33 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
          "meanings": [{"vi": "nhà ngân hàng", "examples": [{"en": "…", "vi": "…"}]}]}
       ],
       "vi_other": ["…"],                      // Wiktionary translations that could not be aligned
-      "synonyms": [], "antonyms": [], "derived": [], "related": [],
+      "examples_vi": [                        // Tatoeba EN–VI sentence pairs (lemma-checked, homograph-resolved)
+        {"en": "Let's discuss it together before reaching a decision.", "vi": "…",
+         "bold": [[44, 52]], "src": "tatoeba", "id": [13451445, 7884851]}   // id = [English, Vietnamese] sentence ids
+      ],
+      "synonyms": [], "antonyms": [], "derived": [], "related": [],   // synonyms: WordNet-confirmed
       "etymology": "…"
     }
   ],
   "idioms": [{"phrase": "to break the bank", "meanings": [{"vi": "…", "examples": []}]}],
   "specialist": [{"domain": "kinh tế", "field": "kinh tế", "terms": ["…"]}],
+  "family": [{"word": "decide", "pos": "verb"}], // word family: Open English WordNet derivations sharing a stem
+  "collocations": {                              // corpus collocations, by POS, then pattern
+    "noun": {"verb + {w}": [
+      {"w": "make", "pos": "verb", "ld": 10.9,     // ld = logDice (pooled)
+       "f": [412, 389], "docs": [371, 352],        // counts / documents in [FineWiki, FineWeb-Edu]
+       "ex": {"text": "…", "bold": [[…]], "src": "finewiki"}},
+      …],
+     "adj + {w}": [                               // on "affair": shown as the whole phrase,
+      {"w": "internal", "show": "internal affairs", …}]}}, // because the pair is ≥ 90% plural
+                                                   // on "analyze", "{w} + noun":
+                                                   //   {"w": "datum", "show": "data", "link": "data"}
+                                                   // show: display text when it differs from w;
+                                                   // link: entry to open when w is a lemmatiser slip
   "phrases": ["bank account", "bank holiday"],   // multi-word headwords starting with this word
   "form_of": [{"lemma": "go", "tags": "past"}],  // this word is an inflection/variant of …
   "lookup_forms": ["banks", "banked", "banking"],// inflections that resolve to this entry
-  "sources": ["cefr", "fvdp", "wiktionary-en"]
+  "sources": ["cefr", "fvdp", "tatoeba", "wiktionary-en"]
 }
 ```
 

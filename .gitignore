@@ -7,3 +7,7 @@ dist/
 preview/
 __pycache__/
 .DS_Store
+sources/tatoeba/
+sources/cmudict/
+sources/oewn/
+sources/corpus/

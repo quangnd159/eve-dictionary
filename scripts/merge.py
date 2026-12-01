@@ -10,11 +10,17 @@ import json
 import re
 import sqlite3
 import sys
+import time
 from collections import defaultdict
 
 from wordfreq import zipf_frequency
 
 from common import DATASET, INTER, VI_POS_LABEL, clean_space, dedupe, read_jsonl, write_jsonl
+from enrich_cleanup import cleanup
+from enrich_collocations import attach_collocations
+from enrich_examples import attach_examples
+from enrich_family import attach_family
+from enrich_ipa import fill_ipa
 
 DATASET_VERSION = "2026.11"
 CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"]
@@ -321,6 +327,13 @@ def main():
     for lemma, fs in lemma_forms.items():
         if lemma in byword:
             byword[lemma]["lookup_forms"] = sorted(set(fs))[:60]
+
+    print("enriching…", file=sys.stderr)
+    for step in (lambda: cleanup(byword), lambda: attach_examples(byword, forms), lambda: fill_ipa(byword),
+                 lambda: attach_family(byword), lambda: attach_collocations(byword)):
+        t0 = time.time()
+        step()
+        print(f"    ({time.time() - t0:.0f}s)", file=sys.stderr)
 
     meta = {"_meta": {"name": "eve-dictionary", "version": DATASET_VERSION, "entries": len(out),
                       "sources": json.load(open(DATASET.parent / "sources" / "SOURCES.json"))}}
