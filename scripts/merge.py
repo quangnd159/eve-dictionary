@@ -24,7 +24,7 @@ from enrich_examples import attach_examples
 from enrich_family import attach_family
 from enrich_ipa import fill_ipa
 
-DATASET_VERSION = "2026.11"
+DATASET_VERSION = "2026.12"
 CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"]
 STOP = set("a an the to of or and in on for with by as at from be is are one's oneself someone something sb sth".split())
 POS_ORDER = ["verb", "noun", "adjective", "adverb", "preposition", "conjunction", "pronoun", "determiner",
@@ -129,6 +129,8 @@ def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
         for s in pe["senses"]:
             if s.get("vi"):
                 s["vi"] = [v for v in s["vi"] if v != "bộm"]  # FVDP artefact copied into Wiktionary
+                # one translation in several capitalisations (December: tháng Mười hai, tháng Mười Hai, tháng mười hai)
+                s["vi"] = list({v.casefold(): v for v in reversed(s["vi"])}.values())[::-1]
                 if not s["vi"]:
                     del s["vi"]
         block["senses"] = pe["senses"]
@@ -152,7 +154,9 @@ def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
         if e["pos"] in fv_pos and fv:
             continue
         # attestation notes for old spellings ("bắp (theo Ainsworth)") are not translations
-        ms = [m for m in e["meanings"] if not re.search(r"\(theo [A-Z]", m["vi"])]
+        # nor are notes that it is the same word with other capitals ("dạng viết phân biệt chữ hoa – chữ thường của
+        # pure land"): case variants share one article
+        ms = [m for m in e["meanings"] if not re.search(r"\(theo [A-Z]|chữ hoa\s*[–-]\s*chữ thường", m["vi"])]
         # Its English examples, when they are the English sense's own, show which sense a meaning translates
         # (this, interjection: "cho biết sự chấp thuận…" with "— This!"). Untranslated, they only repeat it.
         shared = {_letters(x["en"]) for m in ms for x in m.get("examples") or []}

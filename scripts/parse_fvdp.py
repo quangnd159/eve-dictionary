@@ -121,6 +121,9 @@ WRONG_ARTICLE = {
     "malawi": "a Malawian, not the country: \"người Malauy\"",
     "jordan": "a fragment: \"ùi màng để đi đái đêm)\"",
 }
+# Vietnamese Wiktionary's copies of those articles under another spelling (its Jordan: "jordan; ùi màng để đi đái
+# đêm"); dropped with them. Its Malawi ("một quốc gia của Đông Nam Phi") is its own and stays.
+WRONG_COPIES = {"Jordan"}
 
 
 def junk_meaning(vi: str, word: str) -> bool:
@@ -294,6 +297,7 @@ def main():
             continue
         if w.strip() in WRONG_ARTICLE:
             DAMAGED.add(w.strip())  # Vietnamese Wiktionary's copy goes too
+            DAMAGED.update(c for c in WRONG_COPIES if c.lower() == w.strip())
             continue
         if re.search(r"[^\x00-\x7f]", w):
             # An accent-adding find-and-replace in the source overwrote other entries' headwords: "@début
