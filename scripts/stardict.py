@@ -38,13 +38,15 @@ def write_dictzip(raw: bytes, path: Path, chunk: int = 58315) -> None:
         f.write(struct.pack("<II", zlib.crc32(raw) & 0xFFFFFFFF, len(raw) & 0xFFFFFFFF))
 
 
-def write_stardict(out_dir: Path, basename: str, articles, synonyms=(), aliases=(), *,
+def write_stardict(out_dir: Path, basename: str, articles, synonyms=(), aliases=(), variants=(), *,
                    bookname: str, description: str, author: str = "", website: str = "",
                    compress: bool = True) -> dict:
     """articles: iterable of (headword, html) or (headword, html, lead). synonyms: (alt, headword) -> .syn.
     aliases: (alt, headword) -> extra .idx rows pointing at the headword's article bytes. When an article has a
     lead (e.g. "→ cat"), it is stored just before the article: the headword's row skips it, alias rows include it,
-    so an inflected form opens the full lemma article under a one-line pointer at no extra size."""
+    so an inflected form opens the full lemma article under a one-line pointer at no extra size.
+    variants: (alt, headword) -> extra .idx rows pointing at the headword's article itself, without its lead
+    (Love, LoVe -> love, whose article holds all three)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     data = bytearray()
     loc: dict[str, tuple[int, int]] = {}
@@ -60,6 +62,11 @@ def write_stardict(out_dir: Path, basename: str, articles, synonyms=(), aliases=
         data += lb + b
     rows = [(w, o, s) for w, (o, s) in loc.items()]
     n_alias = 0
+    for alt, head in variants:
+        if alt not in loc and head in loc:
+            rows.append((alt, *loc[head]))
+            loc[alt] = loc[head]
+            n_alias += 1
     for alt, head in aliases:
         if alt not in loc and head in loc:
             o, s = led.get(head, loc[head])

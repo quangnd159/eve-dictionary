@@ -940,5 +940,13 @@ def render_lean(e: dict, p: Profile, lookup=None, digest: bool = True) -> str:
     return "".join(x for x in out if x)
 
 
+def variant_heading(word: str, p: Profile) -> str:
+    """Heading for a case variant (Love, LoVe) shown below the main entry (love) in the same article."""
+    if p.rich:
+        return (f'<div style="margin-top:1.1em;padding-top:.5em;border-top:1px solid {RULE};'
+                f'font-weight:700;font-size:1.15em">{esc(word)}</div>')
+    return f"<div><b>— {esc(word)} —</b></div>"  # set apart from "Ví dụ:" and POS labels, which are bold too
+
+
 def render(e: dict, p: Profile, lookup=None) -> str:
     return render_rich(e, p, lookup) if p.rich else render_lean(e, p, lookup)

@@ -12,7 +12,7 @@ import time
 from functools import lru_cache
 
 from common import DATASET, DIST
-from render import LEAN, RICH, esc, own_part, pure_form_lemma, render, render_lean, single_lemma
+from render import LEAN, RICH, esc, own_part, pure_form_lemma, render, render_lean, single_lemma, variant_heading
 from stardict import write_stardict
 
 DESCRIPTION = (
@@ -61,6 +61,22 @@ def main(target: str):
                 pure[w] = lemma
         best.update(pure)
         print(f"  {len(pure):,} inflection-only entries open their lemma article", file=sys.stderr)
+
+    # love, Love and LoVe are separate entries, but readers look words up without case and show every match
+    # in .idx order, where LoVe sorts first. Each group becomes one article under its main variant, with the
+    # others below it; the other spellings are .idx rows pointing at the same article.
+    # merge.py orders each group (case_variants on the main entry); inflection-only entries already open
+    # their lemma, so they leave the group
+    order: dict[str, list[str]] = {}
+    main_of: dict[str, str] = {}
+    for w, data in con.execute("SELECT headword, data FROM entries WHERE tier<=? AND data LIKE '%\"case_variants\"%'",
+                               (t["max_tier"],)):
+        ws = [v for v in [w, *json.loads(data)["case_variants"]] if v in kept and v not in pure]
+        if len(ws) > 1:
+            order[ws[0]] = ws
+            main_of.update((v, ws[0]) for v in ws[1:])
+    print(f"  {len(order):,} case-variant groups share one article", file=sys.stderr)
+    best = {f: main_of.get(l, l) for f, l in best.items()}
     targets = set(best.values()) if t["use_alias"] else set()
 
     def prepared(e):
@@ -78,27 +94,40 @@ def main(target: str):
     def lemma_html(w):
         return render(prepared(lookup(w)), t["profile"], lookup)
 
+    def entry_html(w, e):
+        """(html, carries its lemma's article) or None when the lite build has nothing to show."""
+        lemma = single_lemma(e, lookup) if t["use_alias"] and e.get("form_of") else None
+        if lemma in kept and lemma != w:
+            # lite: an inflection with meanings of its own (taken, disgusting): its own senses, then the
+            # lemma's full article, since the reader cannot follow a link to it
+            lemma = main_of.get(lemma, lemma)
+            own = own_part(e, lookup(lemma))
+            return render_lean(own, t["profile"], lookup, digest=False) + lead(lemma) + lemma_html(lemma), 1
+        html = render(e, t["profile"], lookup)
+        if t["use_alias"] and "<u>" not in html and "→" not in html:
+            return None  # nothing left to show on the e-reader (no meaning, no pointer): leave it out
+        return html, 0
+
     def articles():
         n = n_full = 0
         for w, data in cur.execute("SELECT headword, data FROM entries WHERE tier<=?", (t["max_tier"],)):
-            if w in pure:
+            if w in pure or w in main_of:
                 continue
-            e = prepared(json.loads(data))
-            lemma = single_lemma(e, lookup) if t["use_alias"] and e.get("form_of") else None
-            if lemma in kept and lemma != w:
-                # lite: an inflection with meanings of its own (taken, disgusting): its own senses, then the
-                # lemma's full article, since the reader cannot follow a link to it
-                own = own_part(e, lookup(lemma))
-                html = render_lean(own, t["profile"], lookup, digest=False) + lead(lemma) + lemma_html(lemma)
-                n_full += 1
-            else:
-                html = render(e, t["profile"], lookup)
-                if t["use_alias"] and "<u>" not in html and "→" not in html:
-                    continue  # nothing left to show on the e-reader (no meaning, no pointer): leave it out
+            parts = []
+            for v in order.get(w, [w]):
+                e = prepared(json.loads(data) if v == w else lookup(v))
+                got = entry_html(v, e)
+                if got is None:
+                    continue
+                html, full = got
+                n_full += full
+                parts.append(html if v == w else variant_heading(v, t["profile"]) + html)
+            if not parts:
+                continue
             n += 1
             if n % 100000 == 0:
                 print(f"  {n:,}", file=sys.stderr)
-            yield w, html, (lead(w) if w in targets else "")
+            yield w, "".join(parts), (lead(w) if w in targets else "")
         if t["use_alias"]:
             print(f"  {n_full:,} inflections with senses of their own also carry their lemma's article", file=sys.stderr)
 
@@ -110,6 +139,7 @@ def main(target: str):
         out, t["base"], articles(),
         synonyms=pairs if t["use_syn"] else (),
         aliases=pairs if t["use_alias"] else (),
+        variants=list(main_of.items()),
         bookname=t["bookname"], description=DESCRIPTION.format(date=time.strftime("%Y-%m-%d")),
         author="eve-dictionary (compiled from open sources)", compress=t["compress"],
     )

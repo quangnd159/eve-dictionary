@@ -12,6 +12,7 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
   "hyphenation": "bank",
   "cefr": {"level": "A1", "by_pos": {"noun": "A1", "verb": "A2"}, "source": ["CEFR-J 1.5"]},
   "frequency": {"zipf": 5.16, "band": 5},     // band 1–5; null for phrases (zipf there = rarest token)
+                                              // case variants (variant_of set): {"zipf": 0.0, "band": null, "note": …}
   "tier": 1,                                  // 1 core · 2 common · 3 extended
   "pos": [                                    // one block per part of speech / etymology, CEFR-tagged first
     {
@@ -64,6 +65,8 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
   "lookup_forms": ["banks", "banked", "banking"],// inflections that resolve to this entry
                                                    // "claimed_forms": the lookup_forms that only another page
                                                    // links here, not the lemma's own (on tell: ["toll", …])
+  "case_variants": ["Love", "LoVe"],            // on the main variant: the other spellings, in display order
+  "variant_of": "love",                         // on the others: the main variant, which holds the frequency
   "sources": ["cefr", "fvdp", "tatoeba", "wiktionary-en"]
 }
 ```

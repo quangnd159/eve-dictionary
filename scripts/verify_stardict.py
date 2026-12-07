@@ -5,12 +5,45 @@
 from __future__ import annotations
 
 import random
+import re
 import struct
 import sys
 import zlib
 from pathlib import Path
 
+from render import FREQ_WORD, LEAN, RICH, variant_heading
 from stardict import sort_key
+
+# main variant first, then the others in this order, all in one article (see merge.group_case_variants)
+CASE_GROUPS = {"love": ["Love", "LoVe"], "may": ["May"], "mark": ["Mark"], "English": ["english"],
+               "sawyer": ["Sawyer"], "god": ["God", "GOD"], "arts": ["ARTS", "Arts"]}
+# FVDP's lowercased "december" moved to December (merge.clean_fvdp): the CEFR word must carry its Vietnamese
+VI_CHECK = {"December": "tháng mười hai", "Monday": "ngày thứ hai", "CV": "lý lịch"}
+BAND = re.compile(r'title="frequency band|(?:^|>|· )(?:' + "|".join(FREQ_WORD.values()) + r")</div>")
+
+
+def check_case_groups(rows, read) -> list[str]:
+    errors = []
+    by_lower: dict[str, set] = {}
+    for w, o, s in rows:
+        by_lower.setdefault(w.lower(), set()).add((o, s))
+    pos = {w: (o, s) for w, o, s in reversed(rows)}
+    for main, variants in CASE_GROUPS.items():
+        if len(by_lower.get(main.lower(), ())) != 1:
+            errors.append(f"{main}: case variants open {len(by_lower.get(main.lower(), ()))} articles, not one")
+            continue
+        html = read(*pos[main]).decode("utf-8")
+        p = next((p for p in (RICH, LEAN) if variant_heading(variants[0], p) in html), None)
+        at = [html.find(variant_heading(v, p)) for v in variants] if p else [-1]
+        if -1 in at or at != sorted(at) or variant_heading(main, p) in html:
+            errors.append(f"{main}: not first, or {variants} missing or out of order")
+        own = html.split("<div>→ <b>")[0]  # lite: arts also carries art's full article, with art's frequency
+        if len(BAND.findall(own)) != 1:
+            errors.append(f"{main}: frequency shown {len(BAND.findall(own))} times, not once")
+    for w, vi in VI_CHECK.items():
+        if w not in pos or vi not in read(*pos[w]).decode("utf-8"):
+            errors.append(f"{w}: Vietnamese {vi!r} missing")
+    return errors
 
 
 class DictZipReader:
@@ -99,6 +132,7 @@ def main(folder: str, words: list[str]):
         if not html or "<" not in html:
             errors.append(f"bad article for {w!r}")
             break
+    errors += check_case_groups(rows, read)
     print(f"{meta['bookname']}: {len(rows):,} idx rows, {len(syn):,} syn; {'OK' if not errors else errors}")
     pos = {w: (o, s) for w, o, s in reversed(rows)}
     synmap = {a: rows[i][0] for a, i in syn}
