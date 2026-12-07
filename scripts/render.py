@@ -616,15 +616,28 @@ def row(label: str, body: str, style: str = "") -> str:
     return f'<div style="margin-top:.3em;{style}">{sp(label, S_LABEL)}{body}</div>'
 
 
-def rich_header(e: dict) -> str:
-    bits = []
-    ipa = e.get("ipa") or {}
+def per_block_ipa(e: dict) -> bool:
+    """Heteronyms (lead, present) carry a pronunciation on each block instead of one for the entry."""
+    return any(b.get("ipa") for b in e.get("pos") or [])
+
+
+def rich_ipa(ipa: dict) -> list[str]:
     uk, us = ipa.get("uk"), ipa.get("us")
     lab = f"color:{ACCENT};font-size:.72em;font-weight:700;letter-spacing:.05em;margin-right:.3em"
     if uk and us and uk != us:
-        bits += [sp("UK", lab) + esc(uk), sp("US", lab) + esc(us)]
-    elif uk or us:
-        bits.append(esc(uk or us))
+        return [sp("UK", lab) + esc(uk), sp("US", lab) + esc(us)]
+    return [esc(uk or us)] if uk or us else []
+
+
+def lean_ipa(ipa: dict) -> str:
+    uk, us = ipa.get("uk"), ipa.get("us")
+    if uk and us and uk != us:
+        return f"<b>UK</b> {esc(uk)}  <b>US</b> {esc(us)}"
+    return esc(uk or us) if uk or us else ""
+
+
+def rich_header(e: dict) -> str:
+    bits = [] if per_block_ipa(e) else rich_ipa(e.get("ipa") or {})
     if e.get("cefr"):
         bits.append(badge(e["cefr"]["level"]))
     band = (e.get("frequency") or {}).get("band")
@@ -708,6 +721,8 @@ def rich_block(b: dict, p: Profile, *, first: bool, show_cefr: bool, ety: str | 
         head += " " + sp(esc(vi_pos), f"color:{MUTED};font-style:italic")
     if show_cefr and b.get("cefr"):
         head += " " + badge(b["cefr"])
+    if b.get("ipa"):
+        head += sp(" ".join(rich_ipa(b["ipa"])), "margin-left:.6em;font-size:.92em")
     fb = form_bits(b)
     if fb:
         forms = " · ".join((f"<i>{lab}</i> " if lab else "") + esc(v) for lab, v in fb)
@@ -825,12 +840,8 @@ def lean_quote(text: str) -> str:
 
 def lean_header(e: dict) -> str:
     lines = []
-    ipa = e.get("ipa") or {}
-    uk, us = ipa.get("uk"), ipa.get("us")
-    if uk and us and uk != us:
-        lines.append(f"<b>UK</b> {esc(uk)}  <b>US</b> {esc(us)}")
-    elif uk or us:
-        lines.append(esc(uk or us))
+    if not per_block_ipa(e) and lean_ipa(e.get("ipa") or {}):
+        lines.append(lean_ipa(e["ipa"]))
     meta = []
     if e.get("cefr"):
         meta.append(f"<b>{e['cefr']['level']}</b>")
@@ -865,6 +876,8 @@ def lean_block(b: dict, p: Profile, show_cefr: bool) -> str:
         head += f"  <i>{esc(VI_POS_LABEL[b['pos']])}</i>"
     if show_cefr and b.get("cefr"):
         head += f" · <b>{b['cefr']}</b>"
+    if b.get("ipa"):
+        head += " · " + lean_ipa(b["ipa"])
     fb = form_bits(b)
     if fb:
         head += " · " + ", ".join((f"<i>{lab}</i> " if lab else "") + esc(v) for lab, v in fb)

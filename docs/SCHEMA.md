@@ -19,6 +19,7 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
       "pos": "noun",                          // canonical English POS
       "cefr": "A1",
       "ety_n": "1",                           // Wiktionary etymology number (homographs)
+      "ipa": {"uk": "/liːd/", "us": "/lid/"},  // only on heteronyms (lead, present, close), whose blocks differ
       "source": ["wiktionary-en", "fvdp"],
       "forms": {"plural": "banks"},           // keys: plural, 3sg, ing, past, pp, comparative, superlative
       "senses": [

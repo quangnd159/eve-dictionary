@@ -111,6 +111,13 @@ def _letters(s: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", s.lower()))
 
 
+def ipa_key(ipa: str) -> str:
+    """A pronunciation without stress, syllable, length, optional-r and diacritic marks, to tell real differences
+    (lead /lɛd/, /liːd/) from notation (/ˈwɔːtə/, /ˈwɔːtə(ɹ)/; /pɪə/, /pɪə̯/)."""
+    s = "".join(c for c in unicodedata.normalize("NFD", ipa) if not unicodedata.combining(c))
+    return re.sub(r"[ˈˌ.()ɹrːˑ‿ /\[\]]", "", s).replace("ɚ", "ə").replace("ɝ", "ɜ")
+
+
 def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
     pos_blocks = []
     for pe in wk:
@@ -221,7 +228,7 @@ def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
     pos_blocks.sort(key=order)
 
     # pronunciation: Wiktionary UK/US, FVDP as fallback
-    ipa, audio = {}, []
+    ipa, audio, per = {}, [], []
     for b in pos_blocks:
         p = b.pop("_ipa", None)
         if p:
@@ -229,6 +236,13 @@ def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
                 if k in p and k not in ipa:
                     ipa[k] = p[k][0]
             audio.extend(p.get("audio", []))
+            if p.get("uk") or p.get("us"):
+                per.append((b, p))
+    # heteronyms (lead /liːd/ and /lɛd/, present, close, use): each block keeps its own pronunciation, or the
+    # entry would show the first etymology's for all of them (lead's metal for "to lead")
+    if len({ipa_key((p.get("uk") or p["us"])[0]) for _, p in per}) > 1:
+        for b, p in per:
+            b["ipa"] = {k: p[k][0] for k in ("uk", "us") if p.get(k)}
     if not ipa and ipa_any:
         for k in ("uk", "us"):
             if ipa_any.get(k):

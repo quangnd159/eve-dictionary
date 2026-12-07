@@ -17,8 +17,10 @@ from stardict import sort_key
 # main variant first, then the others in this order, all in one article (see merge.group_case_variants)
 CASE_GROUPS = {"love": ["Love", "LoVe"], "may": ["May"], "mark": ["Mark"], "English": ["english"],
                "sawyer": ["Sawyer"], "god": ["God", "GOD"], "arts": ["ARTS", "Arts"]}
-# FVDP's lowercased "december" moved to December (merge.clean_fvdp): the CEFR word must carry its Vietnamese
-VI_CHECK = {"December": "tháng mười hai", "Monday": "ngày thứ hai", "CV": "lý lịch", "India": "Ấn Độ"}
+# text an article must contain: FVDP's lowercased "december" moved to December (merge.clean_fvdp); a heteronym
+# shows each pronunciation (merge.build_entry)
+MUST_CONTAIN = {"December": ["tháng mười hai"], "Monday": ["ngày thứ hai"], "CV": ["lý lịch"], "India": ["Ấn Độ"],
+                "lead": ["/lɛd/", "/ˈliːd/"], "present": ["/ˈpɹɛz.ənt/", "/pɹɪˈzɛnt/"]}
 # wordfreq measured another token for these (a, the, like): they must show no frequency (merge.build_entry)
 NO_BAND = ["the-", "A+", "-like"]
 BAND = re.compile(r'title="frequency band|(?:^|>|· )(?:' + "|".join(FREQ_WORD.values()) + r")</div>")
@@ -45,9 +47,9 @@ def check_case_groups(rows, read) -> list[str]:
     for w in NO_BAND:
         if w in pos and BAND.search(read(*pos[w]).decode("utf-8").split("<div>→ <b>")[0]):
             errors.append(f"{w}: shows a frequency wordfreq measured for another word")
-    for w, vi in VI_CHECK.items():
-        if w not in pos or vi not in read(*pos[w]).decode("utf-8"):
-            errors.append(f"{w}: Vietnamese {vi!r} missing")
+    for w, texts in MUST_CONTAIN.items():
+        html = read(*pos[w]).decode("utf-8") if w in pos else ""
+        errors += [f"{w}: {t!r} missing" for t in texts if t not in html]
     return errors
 
 
