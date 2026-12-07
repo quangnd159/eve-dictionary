@@ -114,6 +114,13 @@ IPA_CHAR = r"['ˈˌ:ɑɔəʃʒθðŋæɜʌɪʊɳ]"
 PRON_TAIL = re.compile(r"\s*\[[^\]]*" + IPA_CHAR + r"[^\]]*\]\s*$")
 COMMON: set[str] = set()   # syllables FVDP uses at least 3 times; set by main()
 DAMAGED: set[str] = set()  # headwords whose article lost letters or carries the next word's article
+# Articles found by hand to hold another word's meanings or only a fragment, with nothing to detect them by: the
+# text is clean Vietnamese. Found by checking every lowercase FVDP article whose capitalised twin is a country.
+WRONG_ARTICLE = {
+    "india": "Indian's article: /'indjən/, \"người Ân-ddộ; người da đỏ\"",
+    "malawi": "a Malawian, not the country: \"người Malauy\"",
+    "jordan": "a fragment: \"ùi màng để đi đái đêm)\"",
+}
 
 
 def junk_meaning(vi: str, word: str) -> bool:
@@ -284,6 +291,9 @@ def main():
             DAMAGED.add(nfc(w.strip()))
         t = fixed
         if w.startswith("00-database"):
+            continue
+        if w.strip() in WRONG_ARTICLE:
+            DAMAGED.add(w.strip())  # Vietnamese Wiktionary's copy goes too
             continue
         if re.search(r"[^\x00-\x7f]", w):
             # An accent-adding find-and-replace in the source overwrote other entries' headwords: "@début

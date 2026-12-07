@@ -15,7 +15,7 @@ import unicodedata
 from collections import defaultdict
 from functools import lru_cache
 
-from wordfreq import zipf_frequency
+from wordfreq import tokenize, zipf_frequency
 
 from common import DATASET, INTER, VI_POS_LABEL, clean_space, dedupe, read_jsonl, write_jsonl
 from enrich_cleanup import cleanup
@@ -257,7 +257,12 @@ def build_entry(word, wk, fv, vw, cefr, z, ipa_any=None):
         entry["hyphenation"] = hy
     if cefr:
         entry["cefr"] = {"level": cefr["level"], "by_pos": cefr["levels"], "source": cefr["sources"]}
-    if " " not in word:
+    toks = tokenize(word, "en") if " " not in word else []
+    if len(toks) == 1 and toks[0] != word.lower():
+        # wordfreq strips what it does not count as a letter, so A+, /a, the- and -like got the frequency of a,
+        # the and like (2,141 headwords, the- rated the most common word of all)
+        entry["frequency"] = {"zipf": 0.0, "band": None, "note": f"wordfreq measures {toks[0]!r}, not this"}
+    elif " " not in word:
         entry["frequency"] = {"zipf": round(z, 2), "band": freq_band(z)}
     else:
         entry["frequency"] = {"zipf": round(z, 2), "band": None, "note": "phrase: zipf of rarest token"}
@@ -292,16 +297,22 @@ def content_size(e: dict) -> int:
     return sum(sum(not NAME_SENSE.search(x["gloss"]) for x in b["senses"]) + len(b.get("vi") or []) for b in e["pos"])
 
 
-def variant_key(e: dict):
-    """Order of case variants (love, Love, LoVe): CEFR-listed first, then those with Vietnamese meanings, then
-    the one with the most content, then by letter case. FVDP lowercases its headwords, so its Vietnamese often
-    sits on the lowercase spelling (june: "tháng sáu") while Wiktionary's English senses sit on June; a learner
-    needs the Vietnamese first."""
-    vi = any(b.get("vi") for b in e["pos"]) or bool(e.get("idioms"))
-    return (not e.get("cefr"), not vi, -content_size(e), shape(e["headword"]), e["headword"])
+def variant_key(e: dict, usage: dict | None = None):
+    """Order of case variants (love, Love, LoVe):
+    1. CEFR-listed first;
+    2. a variant with content before one that has only name and place senses (Sawyer is a surname: sawyer leads);
+    3. the spelling used most mid-sentence in the corpora (Japan 53,576 to japan 70), when the group has 20+ uses;
+    4. one with Vietnamese meanings (FVDP lowercases its headwords, so its Vietnamese often sits on the lowercase
+       spelling: june "tháng sáu");
+    5. the most English senses and Vietnamese meanings; 6. letter case."""
+    vi = (any(b.get("vi") or any(x.get("vi") for x in b["senses"]) for b in e["pos"])  # India: "Ấn Độ" on its sense
+          or bool(e.get("idioms")))
+    size = content_size(e)
+    used = (usage or {}).get(e["headword"], 0)
+    return (not e.get("cefr"), size == 0, -used, not vi, -size, shape(e["headword"]), e["headword"])
 
 
-def group_case_variants(out: list[dict]) -> int:
+def group_case_variants(out: list[dict], counts: dict) -> int:
     """wordfreq ignores case, so love, Love and LoVe all got love's frequency, and with it tier 1 and the
     enrichment that goes with it. The main variant keeps the frequency; the others record it as theirs and get
     no frequency of their own. Returns the number of groups."""
@@ -312,7 +323,10 @@ def group_case_variants(out: list[dict]) -> int:
     for es in groups.values():
         if len(es) < 2:
             continue
-        es.sort(key=variant_key)
+        usage = {e["headword"]: counts.get(e["headword"], 0) for e in es}
+        if sum(usage.values()) < 20:
+            usage = {}  # too few uses to tell
+        es.sort(key=lambda e: variant_key(e, usage))
         top = es[0]["headword"]
         if len(top) > 1 and " " not in top and top.isupper():
             # an acronym and a lowercase word are different words, so the acronym's Vietnamese says nothing about
@@ -364,13 +378,30 @@ def not_english(w: str) -> bool:
     return any(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in w)
 
 
-def clean_fvdp(fvdp: dict, known: set, english: set = frozenset(), core: set = frozenset()) -> tuple[dict, list]:
+def rare_lowercase(low: str, up: str, counts: dict | None) -> bool:
+    """The lowercase spelling is barely used beside the capitalised one."""
+    if not counts:
+        return False
+    a, b = counts.get(low, 0), counts.get(up, 0)
+    return a + b >= 20 and a <= 0.05 * b
+
+
+def same_pos(r: dict, records) -> bool:
+    have = {x["pos"] for x in records}
+    return all(g.get("pos") in have for g in r["groups"] if g.get("pos"))
+
+
+def clean_fvdp(fvdp: dict, known: set, english: set = frozenset(), core: set = frozenset(),
+               counts: dict | None = None, wk: dict | None = None) -> tuple[dict, list]:
     """Headwords only FVDP has get extra scrutiny: its economics/IT glossaries were converted with a
     Vietnamese input method, which mangled some English ("Threshold analysí", "Faradaýs law",
     "data definition language (ĐL)"), and they duplicate common words in capitals ("Concentration").
     FVDP also lowercases names: its "december" ("tháng mười hai") is moved to December when English Wiktionary
-    knows only that one spelling and it is a CEFR word (core), so a learner's core word does not lose its
-    Vietnamese. A lowercase word English Wiktionary also has (june, a verb) stays: it may be that word.
+    knows only that one spelling, and either it is a CEFR word (core) or the lowercase spelling is barely used:
+    at most 5% of 20+ mid-sentence uses (counts; india 235 to India 79,971). In that second case every FVDP part of
+    speech must be one the capitalised word has in Wiktionary: paraguay (a noun, "chè matê") stays off Paraguay,
+    a country, while burmese (adjective, noun) moves to Burmese. A lowercase word English Wiktionary also has
+    (june, a verb) stays: it may be that word.
     Returns the cleaned FVDP and the lowercase headwords moved."""
     from parse_fvdp import merge as fv_merge
     glossary = re.compile(r"\((Econ|Tech)\)")
@@ -380,7 +411,8 @@ def clean_fvdp(fvdp: dict, known: set, english: set = frozenset(), core: set = f
         if k != k.lower():
             cased[k.lower()].append(k)
     for w, r in fvdp.items():
-        if w == w.lower() and w in core and w not in english and len(cased[w]) == 1:
+        if w == w.lower() and w not in english and len(cased[w]) == 1 and (
+                w in core or (rare_lowercase(w, cased[w][0], counts) and same_pos(r, (wk or {}).get(cased[w][0], ())))):
             lift.append((cased[w][0], r))
         elif w in known:
             out[w] = r
@@ -447,7 +479,8 @@ def main():
     cefr = {r["word"]: r for r in read_jsonl(INTER / "cefr.jsonl.gz")}
     wk, form_ptr, infl, zcache, ipa_any = load_wiktionary()
     english = set(wk) | set(form_ptr) | {f for fs in infl.values() for f in fs}  # ax, pence: only forms of axe, penny
-    fvdp, lifted = clean_fvdp(fvdp, set(wk) | set(viw), english, {w.lower() for w in cefr})
+    case_counts = json.loads((INTER / "case_counts.json").read_text())
+    fvdp, lifted = clean_fvdp(fvdp, set(wk) | set(viw), english, {w.lower() for w in cefr}, case_counts, wk)
     for w in lifted:
         viw.pop(w, None)  # Vietnamese Wiktionary's "december" is a copy of FVDP's, now on December
     en_vocab = {w.lower() for w in wk} | {f.lower() for f in form_ptr} | {f.lower() for fs in infl.values() for f in fs}
@@ -517,7 +550,7 @@ def main():
         out.append(e)
         if i % 200000 == 0:
             print(f"  {i:,}", file=sys.stderr)
-    print(f"  {group_case_variants(out):,} case-variant groups: frequency kept by the main variant", file=sys.stderr)
+    print(f"  {group_case_variants(out, case_counts):,} case-variant groups: frequency kept by the main variant", file=sys.stderr)
     for e in out:
         w = e["headword"]
         e["tier"] = tier_of(e)

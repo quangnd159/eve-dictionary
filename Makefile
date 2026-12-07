@@ -69,6 +69,9 @@ build/colloc/finewiki-finewiki-en-%.pkl: sources/corpus/finewiki-en-%.parquet sc
 	$(PY) scripts/colloc_extract.py finewiki $< $(COLLOC_WORDS) --examples
 build/colloc/fineweb-edu-fineweb-edu-%.pkl: sources/corpus/fineweb-edu-%.parquet scripts/colloc_extract.py | .venv/bin/python
 	$(PY) scripts/colloc_extract.py fineweb-edu $< $(COLLOC_WORDS)
+# case-sensitive mid-sentence counts (Japan vs japan), ~30 s on 11 cores
+$(INTER)/case_counts.json: $(INTER)/wiktionary_en.jsonl.gz $(INTER)/fvdp.jsonl.gz $(INTER)/wiktionary_vi.jsonl.gz scripts/case_counts.py
+	$(PY) scripts/case_counts.py
 $(INTER)/collocations.jsonl.gz: $(WIKI_PKL) $(WEB_PKL) scripts/colloc_score.py
 	$(PY) scripts/colloc_score.py
 collocations: $(INTER)/collocations.jsonl.gz
@@ -76,7 +79,7 @@ collocations: $(INTER)/collocations.jsonl.gz
 ENRICH := scripts/enrich_cleanup.py scripts/enrich_examples.py scripts/enrich_ipa.py scripts/cmudict_ipa.py \
           scripts/enrich_family.py scripts/enrich_collocations.py
 dataset/eve.sqlite: $(INTER)/fvdp.jsonl.gz $(INTER)/wiktionary_en.jsonl.gz $(INTER)/wiktionary_vi.jsonl.gz $(INTER)/cefr.jsonl.gz \
-                    $(INTER)/tatoeba.jsonl.gz $(INTER)/oewn.jsonl.gz $(INTER)/collocations.jsonl.gz $(CMUDICT) \
+                    $(INTER)/tatoeba.jsonl.gz $(INTER)/oewn.jsonl.gz $(INTER)/collocations.jsonl.gz $(INTER)/case_counts.json $(CMUDICT) \
                     scripts/merge.py $(ENRICH) sources/SOURCES.json
 	$(PY) scripts/merge.py
 dataset: dataset/eve.sqlite

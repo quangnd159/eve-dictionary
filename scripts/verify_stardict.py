@@ -18,7 +18,9 @@ from stardict import sort_key
 CASE_GROUPS = {"love": ["Love", "LoVe"], "may": ["May"], "mark": ["Mark"], "English": ["english"],
                "sawyer": ["Sawyer"], "god": ["God", "GOD"], "arts": ["ARTS", "Arts"]}
 # FVDP's lowercased "december" moved to December (merge.clean_fvdp): the CEFR word must carry its Vietnamese
-VI_CHECK = {"December": "tháng mười hai", "Monday": "ngày thứ hai", "CV": "lý lịch"}
+VI_CHECK = {"December": "tháng mười hai", "Monday": "ngày thứ hai", "CV": "lý lịch", "India": "Ấn Độ"}
+# wordfreq measured another token for these (a, the, like): they must show no frequency (merge.build_entry)
+NO_BAND = ["the-", "A+", "-like"]
 BAND = re.compile(r'title="frequency band|(?:^|>|· )(?:' + "|".join(FREQ_WORD.values()) + r")</div>")
 
 
@@ -40,6 +42,9 @@ def check_case_groups(rows, read) -> list[str]:
         own = html.split("<div>→ <b>")[0]  # lite: arts also carries art's full article, with art's frequency
         if len(BAND.findall(own)) != 1:
             errors.append(f"{main}: frequency shown {len(BAND.findall(own))} times, not once")
+    for w in NO_BAND:
+        if w in pos and BAND.search(read(*pos[w]).decode("utf-8").split("<div>→ <b>")[0]):
+            errors.append(f"{w}: shows a frequency wordfreq measured for another word")
     for w, vi in VI_CHECK.items():
         if w not in pos or vi not in read(*pos[w]).decode("utf-8"):
             errors.append(f"{w}: Vietnamese {vi!r} missing")
