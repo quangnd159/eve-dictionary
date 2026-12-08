@@ -178,6 +178,17 @@ def back_translates(gloss: str, vis: list[str], lookup, headword: str = "") -> b
     return False
 
 
+def learner_for(lemma: dict, want: set | None) -> list:
+    """The lemma's learner senses for the parts of speech an inflection can belong to (all when unknown)."""
+    ls = lemma.get("learner") or []
+    return [s for s in ls if s["pos"] in want] if want else ls
+
+
+def digest_is_ai(lemma: dict, label: str | None, pos: set | None) -> bool:
+    want = pos or set().union(*[LABEL_POS.get(x, set()) for x in (label or "").split(" / ")])
+    return bool(learner_for(lemma, want))
+
+
 def digest_parts(lemma: dict, p: Profile, label: str | None = None, pos: set | None = None,
                  form: str | None = None, lookup=None) -> tuple[str, str]:
     """Short Vietnamese + English summary of a lemma, shown in inflected-form articles. Only the matching part of
@@ -186,6 +197,12 @@ def digest_parts(lemma: dict, p: Profile, label: str | None = None, pos: set | N
     vis, ens = [], []
     blocks = lemma.get("pos") or []
     want = pos or set().union(*[LABEL_POS.get(x, set()) for x in (label or "").split(" / ")])
+    ls = learner_for(lemma, want)
+    if ls:
+        vi, en = "; ".join(dict.fromkeys(s["vi"] for s in ls[:2])), ls[0]["def"]
+        if not p.rich:
+            vi = vi if len(vi) <= 90 else vi[:88].rsplit(" ", 1)[0] + "…"
+        return vi, en
     if want and any(b["pos"] in want for b in blocks):
         blocks = [b for b in blocks if b["pos"] in want]
     # merge.py pairs Vietnamese with an etymology only when that is certain; the rest sits in a block without
@@ -607,6 +624,15 @@ def badge(level: str) -> str:
             f'vertical-align:.15em;letter-spacing:.03em">{level}</span>')
 
 
+AI_NOTE = "Viết bởi AI (Claude), dựa trên Wiktionary và FVDP; có thể có sai sót"
+
+
+def ai_pill() -> str:
+    return (f'<span title="{AI_NOTE}" style="display:inline-block;font-size:.66em;font-weight:700;line-height:1.4;'
+            f'padding:0 .38em;border-radius:3px;border:1px solid {MUTED};color:{MUTED};vertical-align:.18em;'
+            f'letter-spacing:.04em">AI</span>')
+
+
 def hang(marker: str, body: str, w: float = 1.0, style: str = "") -> str:
     m = sp(marker, S_MARK.format(w=w))
     return f'<div style="{S_HANG.format(w=w)};{style}">{m}{body}</div>'
@@ -660,8 +686,10 @@ def rich_form_of(e: dict, lookup) -> str:
         if lem and lem.get("cefr"):
             line += " " + badge(lem["cefr"]["level"])
         if lem:
-            vi, en = digest_parts(lem, RICH, tags, None if tags in LABEL_POS or " / " in tags else form_pos(e), e["headword"],
-                                  lookup)
+            want = None if tags in LABEL_POS or " / " in tags else form_pos(e)
+            vi, en = digest_parts(lem, RICH, tags, want, e["headword"], lookup)
+            if vi and digest_is_ai(lem, tags, want):
+                line += " " + ai_pill()
             if vi:
                 line += f'<div style="color:{VI}">{esc(vi)}</div>'
             if en:
@@ -698,9 +726,12 @@ def rich_sense(s: dict, num: str | None, p: Profile) -> str:
         body += sp(esc(s["parent"]) + " ›", f"color:{MUTED};font-size:.88em") + " "
     body += esc(s["gloss"])
     if s.get("vi"):
-        body += " " + sp("→ " + esc(", ".join(s["vi"][:6])), f"color:{VI};font-weight:600")
+        body += " " + sp("→ " + esc("; ".join(s["vi"][:6])), f"color:{VI};font-weight:600")
     for x in examples_kept(s.get("examples"), p):
         body += hang("›", f"<i>{x}</i>", .8, f"color:{MUTED};margin-top:.1em")
+    for x in (s.get("vi_examples") or [])[: p.max_vi_examples]:
+        body += hang("›", f"<i>{esc(x['en'])}</i>" + (sp(" — " + esc(x["vi"]), f"color:{VI}") if x.get("vi") else ""),
+                     .8, f"color:{MUTED};margin-top:.1em")
     nyms = []
     if s.get("synonyms"):
         nyms.append(sp("≈", f"color:{MUTED}") + " " + links(s["synonyms"][: p.max_syn]))
@@ -773,10 +804,43 @@ def rich_collocations(e: dict, p: Profile) -> str:
     return row("Collocations", "") + "".join(out)
 
 
+def learner_groups(e: dict) -> list[tuple[str, list]]:
+    groups: dict[str, list] = {}
+    for s in e.get("learner") or []:
+        groups.setdefault(s["pos"], []).append(s)
+    return list(groups.items())
+
+
+def rich_learner(e: dict) -> str:
+    out = [f'<div style="margin-bottom:.2em">{sp("Nghĩa thông dụng", S_LABEL)}{ai_pill()}</div>']
+    for pos, ss in learner_groups(e):
+        head = sp(esc(pos), f"color:{ACCENT};font-weight:700;font-style:italic")
+        if VI_POS_LABEL.get(pos):
+            head += " " + sp(esc(VI_POS_LABEL[pos]), f"color:{MUTED};font-style:italic")
+        out.append(f'<div style="margin-top:.3em">{head}</div>')
+        for i, s in enumerate(ss, 1):
+            body = sp(esc(s["vi"]), f"color:{VI};font-weight:700")
+            tags = " ".join(x for x in (s.get("grammar"), f"({s['label']})" if s.get("label") else "") if x)
+            if tags:
+                body += " " + sp(esc(tags), f"color:{MUTED};font-size:.88em")
+            body += f'<div>{esc(s["def"])}</div>'
+            ex = s.get("ex")
+            if ex:
+                body += hang("›", f"<i>{bold_example({'text': ex['en'], 'bold': ex.get('bold') or []})}</i>"
+                             + f'<div style="color:{VI}">{esc(ex["vi"])}</div>', .8, f"color:{MUTED};margin-top:.1em")
+            marker = sp(str(i) if len(ss) > 1 else "•", f"color:{ACCENT};font-weight:700")
+            out.append(hang(marker, body, 1.5, "margin:.2em 0 .35em"))
+    out.append(f'<div style="margin-top:.5em">{sp("Toàn bộ nghĩa · Wiktionary, FVDP", S_LABEL)}</div>')
+    return (f'<div style="margin:.2em 0 .7em;padding:.35em .7em .1em;border-radius:4px;'
+            f'background:rgba(15,118,110,.06)">{"".join(out[:-1])}</div>{out[-1]}')
+
+
 def render_rich(e: dict, p: Profile, lookup=None) -> str:
     fo = rich_form_of(e, lookup)
     lead = prominent(e, lookup)
     out = [rich_header(e), fo if lead else ""]
+    if e.get("learner"):
+        out.append(rich_learner(e))
     blocks = content_blocks(e)
     level = (e.get("cefr") or {}).get("level")
     levels = {b["cefr"] for b in blocks if b.get("cefr")}
@@ -861,10 +925,10 @@ def lean_form_of(e: dict, lookup, p: Profile, digest: bool = True) -> str:
             line += f" · <b>{lem['cefr']['level']}</b>"
         out.append(f"<div>{line}</div>")
         if lem and digest:
-            vi, en = digest_parts(lem, p, tags, None if tags in LABEL_POS or " / " in tags else form_pos(e), e["headword"],
-                                  lookup)
+            want = None if tags in LABEL_POS or " / " in tags else form_pos(e)
+            vi, en = digest_parts(lem, p, tags, want, e["headword"], lookup)
             if vi:
-                out.append(lean_quote("• " + esc(vi)))
+                out.append(lean_quote("• " + esc(vi) + (" <i>(AI)</i>" if digest_is_ai(lem, tags, want) else "")))
             if en:
                 out.append(lean_quote(f"<i>{esc(en)}</i>"))
     return "".join(out)
@@ -901,9 +965,11 @@ def lean_block(b: dict, p: Profile, show_cefr: bool) -> str:
         line = f"<b>{i}.</b> " if len(ss) > 1 else ""
         line += (f"<i>({esc(', '.join(tags))})</i> " if tags else "") + esc(s["gloss"])
         if s.get("vi"):
-            line += f" → <b>{esc(', '.join(s['vi'][:4]))}</b>"
+            line += f" → <b>{esc('; '.join(s['vi'][:4]))}</b>"
         out.append(f"<div>{line}</div>")
         out += [lean_quote(f"<i>{x}</i>") for x in examples_kept(s.get("examples"), p)]
+        out += [lean_quote(f"<i>{esc(x['en'])}</i>" + (f" — {esc(x['vi'])}" if x.get("vi") else ""))
+                for x in (s.get("vi_examples") or [])[: p.max_vi_examples]]
     hidden = len(b.get("senses") or []) - len(ss)
     if hidden > 0:
         out.append(f"<div><i>+{hidden} more {'sense' if hidden == 1 else 'senses'}</i></div>")
@@ -922,10 +988,32 @@ def lean_block(b: dict, p: Profile, show_cefr: bool) -> str:
     return "".join(out)
 
 
+def lean_learner(e: dict) -> list[str]:
+    out = ["<div><b><u>NGHĨA THÔNG DỤNG</u></b> <i>(AI)</i></div>"]
+    for pos, ss in learner_groups(e):
+        head = f"<b>{esc(pos.upper())}</b>"
+        if VI_POS_LABEL.get(pos):
+            head += f"  <i>{esc(VI_POS_LABEL[pos])}</i>"
+        out.append(f"<div>{head}</div>")
+        for i, s in enumerate(ss, 1):
+            tags = " ".join(x for x in (s.get("grammar"), f"({s['label']})" if s.get("label") else "") if x)
+            num = f"{i}. " if len(ss) > 1 else "• "
+            out.append(f"<div><b>{num}{esc(s['vi'])}</b>" + (f" <i>{esc(tags)}</i>" if tags else "") + "</div>")
+            out.append(lean_quote(esc(s["def"])))
+            ex = s.get("ex")
+            if ex:
+                out.append(lean_quote(f"<i>{bold_example({'text': ex['en'], 'bold': ex.get('bold') or []})}</i>"))
+                out.append(lean_quote(esc(ex["vi"])))
+    out.append("<div><b><u>TOÀN BỘ NGHĨA</u></b></div>")
+    return out
+
+
 def render_lean(e: dict, p: Profile, lookup=None, digest: bool = True) -> str:
     fo = lean_form_of(e, lookup, p, digest)
     lead = prominent(e, lookup)
     out = [lean_header(e), fo if lead else ""]
+    if e.get("learner"):
+        out += lean_learner(e)
     blocks = content_blocks(e)
     level = (e.get("cefr") or {}).get("level")
     levels = {b["cefr"] for b in blocks if b.get("cefr")}

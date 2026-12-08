@@ -72,33 +72,41 @@ build/colloc/fineweb-edu-fineweb-edu-%.pkl: sources/corpus/fineweb-edu-%.parquet
 # case-sensitive mid-sentence counts (Japan vs japan), ~30 s on 11 cores
 $(INTER)/case_counts.json: $(INTER)/wiktionary_en.jsonl.gz $(INTER)/fvdp.jsonl.gz $(INTER)/wiktionary_vi.jsonl.gz scripts/case_counts.py
 	$(PY) scripts/case_counts.py
+# multi-word headwords counted with their forms (give up, gave up), ~2.5 min on 11 cores
+$(INTER)/phrase_counts.json: $(INTER)/wiktionary_en.jsonl.gz scripts/phrase_counts.py
+	$(PY) scripts/phrase_counts.py
 $(INTER)/collocations.jsonl.gz: $(WIKI_PKL) $(WEB_PKL) scripts/colloc_score.py
 	$(PY) scripts/colloc_score.py
 collocations: $(INTER)/collocations.jsonl.gz
 
 ENRICH := scripts/enrich_cleanup.py scripts/enrich_examples.py scripts/enrich_ipa.py scripts/cmudict_ipa.py \
-          scripts/enrich_family.py scripts/enrich_collocations.py
+          scripts/enrich_family.py scripts/enrich_collocations.py scripts/enrich_ai.py $(wildcard sources/ai/learner*.jsonl)
 dataset/eve.sqlite: $(INTER)/fvdp.jsonl.gz $(INTER)/wiktionary_en.jsonl.gz $(INTER)/wiktionary_vi.jsonl.gz $(INTER)/cefr.jsonl.gz \
-                    $(INTER)/tatoeba.jsonl.gz $(INTER)/oewn.jsonl.gz $(INTER)/collocations.jsonl.gz $(INTER)/case_counts.json $(CMUDICT) \
+                    $(INTER)/tatoeba.jsonl.gz $(INTER)/oewn.jsonl.gz $(INTER)/collocations.jsonl.gz $(INTER)/case_counts.json $(INTER)/phrase_counts.json $(CMUDICT) \
                     scripts/merge.py $(ENRICH) sources/SOURCES.json
 	$(PY) scripts/merge.py
 dataset: dataset/eve.sqlite
 
-stardict: dataset/eve.sqlite scripts/render.py scripts/stardict.py scripts/export_stardict.py
+stardict: dataset/eve.sqlite scripts/render.py scripts/stardict.py scripts/export_stardict.py scripts/export_reverse.py
 	$(PY) scripts/export_stardict.py stardict
+	$(PY) scripts/export_reverse.py stardict
 
-stardict-lite: dataset/eve.sqlite scripts/render.py scripts/stardict.py scripts/export_stardict.py
+stardict-lite: dataset/eve.sqlite scripts/render.py scripts/stardict.py scripts/export_stardict.py scripts/export_reverse.py
 	$(PY) scripts/export_stardict.py stardict-lite
-	@if [ -f "$(CROSSINK_TOOLS)" ]; then python3 "$(CROSSINK_TOOLS)" prep dist/stardict-lite/EVE; \
+	$(PY) scripts/export_reverse.py stardict-lite
+	@if [ -f "$(CROSSINK_TOOLS)" ]; then python3 "$(CROSSINK_TOOLS)" prep dist/stardict-lite/EVE \
+	  && python3 "$(CROSSINK_TOOLS)" prep dist/stardict-lite/EVE-VA; \
 	 else echo "CrossInk dictionary_tools.py not found; skipping prep (set CROSSINK_TOOLS=...)"; fi
 
 verify:
 	$(PY) scripts/verify_stardict.py dist/stardict/EVE
 	$(PY) scripts/verify_stardict.py dist/stardict-lite/EVE
+	$(PY) scripts/verify_stardict.py dist/stardict/EVE-VA
+	$(PY) scripts/verify_stardict.py dist/stardict-lite/EVE-VA
 
 zip:
-	cd dist/stardict && rm -f EVE-stardict.zip && zip -qr EVE-stardict.zip EVE
-	cd dist/stardict-lite && rm -f EVE-stardict-lite.zip && zip -qr EVE-stardict-lite.zip EVE
+	cd dist/stardict && rm -f EVE-stardict.zip && zip -qr EVE-stardict.zip EVE EVE-VA
+	cd dist/stardict-lite && rm -f EVE-stardict-lite.zip && zip -qr EVE-stardict-lite.zip EVE EVE-VA
 
 clean:
 	rm -rf build dataset dist

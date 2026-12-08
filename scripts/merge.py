@@ -7,6 +7,7 @@ Outputs
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import sys
@@ -18,6 +19,7 @@ from functools import lru_cache
 from wordfreq import tokenize, zipf_frequency
 
 from common import DATASET, INTER, VI_POS_LABEL, clean_space, dedupe, read_jsonl, write_jsonl
+from enrich_ai import attach_learner
 from enrich_cleanup import cleanup
 from enrich_collocations import attach_collocations
 from enrich_examples import attach_examples
@@ -364,6 +366,39 @@ def group_case_variants(out: list[dict], counts: dict) -> int:
     return n
 
 
+FUNCTION = set("a an the to of in on at by for from with as or and but if so than that this these those his her its "
+               "their my your our his them him it is are was were be been has have had do does did not no all any some up "
+               "out off over into onto upon about such there".split())
+ARTICLE = set("a an the his her its their my your our this that these those".split())
+
+
+def phrase_frequency(out: list[dict], counts: dict) -> int:
+    """Corpus frequency for multi-word headwords (give up 4.51, look after 3.99, in order to 5.41), on wordfreq's
+    scale: the offset between corpus and wordfreq is measured on a sample of single words counted the same way.
+
+    A count is the n-gram's, so it covers literal uses too ("go to" is counted in "go to school"), which is what a
+    learner meets. It is not used for a phrase made only of function words with an article or possessive in it (to
+    the, of a, of his): Wiktionary has those for a rare sense (rap songs; "every"), which the count says nothing
+    about. Dropping phrases that Wiktionary also lists with a literal sense was tried: it removed a lot, come up
+    with, work out and as soon as along with go to and do you."""
+    toks = counts["tokens"]
+    diffs = sorted(zipf_frequency(w, "en") - math.log10(c / toks * 1e9) for w, c in counts["calibration"].items() if c >= 5)
+    offset = diffs[len(diffs) // 2]
+    n = 0
+    for e in out:
+        w = e["headword"]
+        c = counts["phrases"].get(w)
+        if " " not in w or not c or e.get("variant_of"):
+            continue
+        parts = w.lower().split()
+        if all(x in FUNCTION for x in parts) and ARTICLE & set(parts):
+            continue
+        z = round(math.log10(c / toks * 1e9) + offset, 2)
+        e["frequency"] = {"zipf": z, "band": freq_band(z), "note": "phrase: counted with its forms in FineWiki and FineWeb-Edu"}
+        n += 1
+    return n
+
+
 def tier_of(e) -> int:
     """1 core, 2 common, 3 extended."""
     z = e["frequency"]["zipf"]
@@ -372,7 +407,12 @@ def tier_of(e) -> int:
     multi = " " in e["headword"] or "-" in e["headword"]
     if e.get("cefr"):
         return 1
-    if multi:
+    if "counted" in e["frequency"].get("note", ""):  # a phrase counted in the corpora (phrase_frequency)
+        if z >= 3.5:
+            return 1
+        if z >= 2.5 or (has_en and has_gen_vi):
+            return 2
+    elif multi:
         # wordfreq scores phrases by their rarest token, so use source coverage instead
         if has_en and has_gen_vi:
             return 2
@@ -569,6 +609,8 @@ def main():
         if i % 200000 == 0:
             print(f"  {i:,}", file=sys.stderr)
     print(f"  {group_case_variants(out, case_counts):,} case-variant groups: frequency kept by the main variant", file=sys.stderr)
+    print(f"  {phrase_frequency(out, json.loads((INTER / 'phrase_counts.json').read_text())):,} phrases with a corpus "
+          f"frequency", file=sys.stderr)
     for e in out:
         w = e["headword"]
         e["tier"] = tier_of(e)
@@ -593,7 +635,7 @@ def main():
 
     print("enriching…", file=sys.stderr)
     for step in (lambda: cleanup(byword), lambda: attach_examples(byword, forms), lambda: fill_ipa(byword),
-                 lambda: attach_family(byword), lambda: attach_collocations(byword)):
+                 lambda: attach_family(byword), lambda: attach_collocations(byword), lambda: attach_learner(byword)):
         t0 = time.time()
         step()
         print(f"    ({time.time() - t0:.0f}s)", file=sys.stderr)

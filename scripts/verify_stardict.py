@@ -21,6 +21,13 @@ CASE_GROUPS = {"love": ["Love", "LoVe"], "may": ["May"], "mark": ["Mark"], "Engl
 # shows each pronunciation (merge.build_entry)
 MUST_CONTAIN = {"December": ["tháng mười hai"], "Monday": ["ngày thứ hai"], "CV": ["lý lịch"], "India": ["Ấn Độ"],
                 "lead": ["/lɛd/", "/ˈliːd/"], "present": ["/ˈpɹɛz.ənt/", "/pɹɪˈzɛnt/"]}
+# the AI learner layer (enrich_ai.py): present, above the full layer, always labelled AI; FVDP's garbled tails cut
+# (kind: "... có lòng tốt xử lý, để gia công; mềm (quặng)"; mean: "tối tân" for tồi tàn)
+LEARNER_WORDS = ["kind", "lead", "love", "December", "give up", "set", "take"]
+LEARNER_HEAD = {"rich": "Nghĩa thông dụng", "lean": "NGHĨA THÔNG DỤNG"}
+FULL_HEAD = {"rich": "Toàn bộ nghĩa", "lean": "TOÀN BỘ NGHĨA"}
+AI_MARK = {"rich": ">AI</span>", "lean": "<i>(AI)</i>"}
+MUST_NOT_CONTAIN = {"kind": ["gia công"], "mean": ["tối tân"]}
 # wordfreq measured another token for these (a, the, like): they must show no frequency (merge.build_entry)
 NO_BAND = ["the-", "A+", "-like"]
 BAND = re.compile(r'title="frequency band|(?:^|>|· )(?:' + "|".join(FREQ_WORD.values()) + r")</div>")
@@ -50,7 +57,30 @@ def check_case_groups(rows, read) -> list[str]:
     for w, texts in MUST_CONTAIN.items():
         html = read(*pos[w]).decode("utf-8") if w in pos else ""
         errors += [f"{w}: {t!r} missing" for t in texts if t not in html]
+    for w, texts in MUST_NOT_CONTAIN.items():
+        html = read(*pos[w]).decode("utf-8") if w in pos else ""
+        errors += [f"{w}: {t!r} still shown" for t in texts if t in html]
     return errors
+
+
+def check_learner(rows, read) -> list[str]:
+    errors = []
+    pos = {w: (o, s) for w, o, s in reversed(rows)}
+    for w in LEARNER_WORDS:
+        html = read(*pos[w]).decode("utf-8") if w in pos else ""
+        prof = next((k for k, h in LEARNER_HEAD.items() if h in html), None)
+        if not prof:
+            errors.append(f"{w}: no learner layer")
+            continue
+        at, full = html.find(LEARNER_HEAD[prof]), html.find(FULL_HEAD[prof])
+        if full != -1 and not at < full:
+            errors.append(f"{w}: learner layer is not above the full layer")
+    for w, o, s in random.Random(2).sample(rows, min(20000, len(rows))):
+        html = read(o, s).decode("utf-8")
+        for k, h in LEARNER_HEAD.items():
+            if h in html and AI_MARK[k] not in html[html.find(h):html.find(h) + 400]:
+                errors.append(f"{w}: learner layer without its AI label")
+    return errors[:20]
 
 
 class DictZipReader:
@@ -139,7 +169,9 @@ def main(folder: str, words: list[str]):
         if not html or "<" not in html:
             errors.append(f"bad article for {w!r}")
             break
-    errors += check_case_groups(rows, read)
+    if "Anh Anh" in meta["bookname"]:  # the English–Vietnamese dictionary, not the Việt–Anh index
+        errors += check_case_groups(rows, read)
+        errors += check_learner(rows, read)
     print(f"{meta['bookname']}: {len(rows):,} idx rows, {len(syn):,} syn; {'OK' if not errors else errors}")
     pos = {w: (o, s) for w, o, s in reversed(rows)}
     synmap = {a: rows[i][0] for a, i in syn}

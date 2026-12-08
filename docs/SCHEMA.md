@@ -11,7 +11,10 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
   "audio": ["https://upload.wikimedia.org/…mp3"],
   "hyphenation": "bank",
   "cefr": {"level": "A1", "by_pos": {"noun": "A1", "verb": "A2"}, "source": ["CEFR-J 1.5"]},
-  "frequency": {"zipf": 5.16, "band": 5},     // band 1–5; null for phrases (zipf there = rarest token)
+  "frequency": {"zipf": 5.16, "band": 5},     // band 1–5 (wordfreq)
+                                              // phrases counted in the corpora (give up): {"zipf": 4.51, "band": 4,
+                                              //   "note": "phrase: counted with its forms in FineWiki and FineWeb-Edu"}
+                                              // other phrases: band null, zipf = rarest token
                                               // case variants (variant_of set): {"zipf": 0.0, "band": null, "note": …}
   "tier": 1,                                  // 1 core · 2 common · 3 extended
   "pos": [                                    // one block per part of speech / etymology, CEFR-tagged first
@@ -30,7 +33,9 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
           "topics": ["finance"],
           "examples": [{"text": "…", "bold": [[3, 7]], "translation": "…"}],
           "synonyms": ["…"], "antonyms": ["…"],
-          "vi": ["ngân hàng", "nhà băng"]     // Vietnamese equivalents aligned to this sense
+          "vi": ["ngân hàng", "nhà băng"],    // Vietnamese equivalents aligned to this sense: Wiktionary
+                                              // translations, then FVDP meanings the AI matched to it (enrich_ai.py)
+          "vi_examples": [{"en": "…", "vi": "…"}]  // FVDP's examples for those meanings
         }
       ],
       "vi": [                                 // Vietnamese meanings for this POS
@@ -46,6 +51,13 @@ Line 1 is `{"_meta": {name, version, entries, sources[]}}`. Every other line is 
       "synonyms": [], "antonyms": [], "derived": [], "related": [],   // synonyms: WordNet-confirmed
       "etymology": "…"
     }
+  ],
+  "learner": [                                 // AI-written (Claude), labelled AI wherever shown; core words and
+    {"pos": "noun",                           // phrases. The senses a learner needs, most common first
+     "def": "a type or group of people or things that are similar in some way",   // new plain-English definition
+     "grammar": "[C]", "label": "informal",   // optional
+     "vi": "loại; kiểu; thứ",
+     "ex": {"en": "What kind of music do you like?", "vi": "Bạn thích loại nhạc nào?", "bold": [[5, 9]]}}
   ],
   "idioms": [{"phrase": "to break the bank", "meanings": [{"vi": "…", "examples": []}]}],
   "family": [{"word": "decide", "pos": "verb"}], // word family: Open English WordNet derivations sharing a stem
