@@ -167,7 +167,7 @@ def condense(rec):
         glosses = s.get("glosses") or []
         if not glosses:
             continue
-        if "no-gloss" in tags:
+        if "no-gloss" in tags or glosses[-1].startswith("Template:"):  # unexpanded: IMO's "Template:init of."
             continue
         exs, n_plain = pick_examples(s.get("examples"))
         sense = {"gloss": clean_space(glosses[-1])}
