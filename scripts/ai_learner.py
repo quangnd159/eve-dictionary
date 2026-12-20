@@ -123,8 +123,18 @@ def word_input(e: dict) -> tuple[dict, dict, dict]:
         out = {"pos": b["pos"], "senses": []}
         if b.get("cefr"):
             out["cefr"] = b["cefr"]
+        glosses, shown = {s["gloss"] for s in b["senses"]}, set()
         for si, s in enumerate(b["senses"], 1):
             sid = f"{b['pos'][0]}{bi}.{si}"
+            p = s.get("parent")
+            if p and p not in glosses and p not in shown and not p.rstrip().endswith(":") \
+                    and not p.startswith("Terms relating to"):
+                # Wiktionary sometimes has a main meaning only as the heading of its subsenses (stepmother: "a woman
+                # who is a subsequent wife of a person's parent" > figurative, animal); offer it as a sense, which
+                # resolves to its first subsense, where the full entry shows it
+                shown.add(p)
+                senses[sid + "m"] = (b["pos"], s["gloss"])
+                out["senses"].append({"id": sid + "m", "gloss": short(p, 300)})
             senses[sid] = (b["pos"], s["gloss"])
             row = {"id": sid, "gloss": short(s["gloss"], 300)}
             if s.get("tags"):
