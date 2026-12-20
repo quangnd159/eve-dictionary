@@ -28,8 +28,12 @@ LEARNER_HEAD = {"rich": "Nghĩa thông dụng", "lean": "NGHĨA THÔNG DỤNG"}
 FULL_HEAD = {"rich": "Toàn bộ nghĩa", "lean": "TOÀN BỘ NGHĨA"}
 AI_MARK = {"rich": ">AI</span>", "lean": "<i>(AI)</i>"}
 MUST_NOT_CONTAIN = {"kind": ["gia công"], "mean": ["tối tân"]}
-# wordfreq measured another token for these (a, the, like): they must show no frequency (merge.build_entry)
-NO_BAND = ["the-", "A+", "-like"]
+# wordfreq measured another token for these (a, the, like), or a spelling EVE lacks (laval: Laval), so they must
+# show no frequency (merge.build_entry, merge.borrowed_frequency)
+NO_BAND = ["the-", "A+", "-like", "laval"]
+# Việt–Anh: the word a learner wants comes first, not a common word whose minor sense also fits (export_reverse.rank)
+VA_FIRST = {"từ bỏ": "abandon", "lối sống": "lifestyle", "quyết định": "decide", "ngân hàng": "bank"}
+VA_HEAD = re.compile(r'bword://([^"]+)"|<div><b>([^<]+)</b>')
 BAND = re.compile(r'title="frequency band|(?:^|>|· )(?:' + "|".join(FREQ_WORD.values()) + r")</div>")
 
 
@@ -60,6 +64,17 @@ def check_case_groups(rows, read) -> list[str]:
     for w, texts in MUST_NOT_CONTAIN.items():
         html = read(*pos[w]).decode("utf-8") if w in pos else ""
         errors += [f"{w}: {t!r} still shown" for t in texts if t in html]
+    return errors
+
+
+def check_va_order(rows, read) -> list[str]:
+    errors = []
+    pos = {w: (o, s) for w, o, s in rows}
+    for key, want in VA_FIRST.items():
+        m = VA_HEAD.search(read(*pos[key]).decode("utf-8")) if key in pos else None
+        got = m and (m.group(1) or m.group(2))
+        if got != want:
+            errors.append(f"Việt–Anh {key!r}: first word is {got!r}, not {want!r}")
     return errors
 
 
@@ -172,6 +187,8 @@ def main(folder: str, words: list[str]):
     if "Anh Anh" in meta["bookname"]:  # the English–Vietnamese dictionary, not the Việt–Anh index
         errors += check_case_groups(rows, read)
         errors += check_learner(rows, read)
+    else:
+        errors += check_va_order(rows, read)
     print(f"{meta['bookname']}: {len(rows):,} idx rows, {len(syn):,} syn; {'OK' if not errors else errors}")
     pos = {w: (o, s) for w, o, s in reversed(rows)}
     synmap = {a: rows[i][0] for a, i in syn}
