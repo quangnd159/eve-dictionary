@@ -60,12 +60,21 @@ def collect(con) -> dict:
             continue
         by_pos = (e.get("cefr") or {}).get("by_pos") or {}
 
-        def rank(pos):
+        def rank(pos, nth_key=0, nth_sense=0):
+            # words a learner knows first (A1–B2, or as common without a level: give up), then advanced ones, then
+            # the rest; within each band, how well the key fits: "từ bỏ" is the first equivalent of abandon's sense,
+            # but only the second of bin's, a minor one; then level and frequency
             lvl = by_pos.get(pos) or cefr
-            return (CEFR_RANK.get(lvl, 6), tier, -(zipf or 0))
-        for s in e.get("learner") or []:
-            for k in keys(s["vi"]):
-                index[k].setdefault(w, (rank(s["pos"]), w, s["pos"], by_pos.get(s["pos"]) or cefr, s["def"], s["vi"], True))
+            z = zipf or 0
+            band = 0 if CEFR_RANK.get(lvl, 6) <= 3 or (not lvl and z >= 4) else 1 if lvl or z >= 3 else 2
+            return (band, nth_key > 0, nth_sense > 0, CEFR_RANK.get(lvl, 6), tier, -z)
+
+        def add(k, line):
+            if w not in index[k] or line < index[k][w]:  # a word keeps the sense the key fits best
+                index[k][w] = line
+        for si, s in enumerate(e.get("learner") or []):
+            for ki, k in enumerate(keys(s["vi"])):
+                add(k, (rank(s["pos"], ki, si), w, s["pos"], by_pos.get(s["pos"]) or cefr, s["def"], s["vi"], True))
         if e.get("learner"):
             continue  # its learner senses already say it better than the translation tables
         for b in e.get("pos") or []:
@@ -76,7 +85,7 @@ def collect(con) -> dict:
                     if len(v) > 40 or "," in v:
                         continue  # an FVDP meaning moved onto the sense, not a translation-table term
                     for k in keys(v):
-                        index[k].setdefault(w, (rank(b["pos"]), w, b["pos"], b.get("cefr") or cefr, s["gloss"],
+                        add(k, (rank(b["pos"]), w, b["pos"], b.get("cefr") or cefr, s["gloss"],
                                                 "; ".join(x for x in s["vi"] if len(x) <= 40)[:120], False))
     return index
 
