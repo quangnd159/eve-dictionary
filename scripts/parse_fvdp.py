@@ -82,6 +82,9 @@ def expand_tags(s: str) -> str:
     return re.sub(r"\(\s*\(([^()]*)\)\s*\)", r"(\1)", s)  # "(<thgt>)" -> "((thông tục))" -> "(thông tục)"
 
 
+VI_MARKS = re.compile(r"[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]", re.I)
+
+
 def clean_vi(s: str) -> str:
     s = expand_tags(clean_space(nfc(s)))
     s = re.sub(r"\(từ Mỹ,\s*nghĩa Mỹ\)", "(Mỹ)", s)
@@ -239,11 +242,15 @@ def parse_entry(word: str, text: str) -> dict | None:
             if looks_corrupt(body) or last_meaning is None:
                 continue
             en, _, vi = body.partition("+")
-            ex = {"en": clean_space(en)}
-            if vi.strip():
-                ex["vi"] = clean_vi(vi)
-            if ex["en"]:
-                last_meaning["examples"].append(ex)
+            if not vi.strip():  # a few lines use " : " instead of "+"
+                left, sep, right = body.rpartition(" : ")
+                if sep and VI_MARKS.search(right):
+                    en, vi = left, right
+            en = clean_space(en)
+            if en and vi.strip():
+                last_meaning["examples"].append({"en": en, "vi": clean_vi(vi)})
+            elif len(en.split()) >= 5:  # untranslated: keep sentences, drop fragments ("t to die down", "...f")
+                last_meaning["examples"].append({"en": en})
             continue
         if tag == "+" or line.startswith("Xem"):
             rec["see"].append(clean_space(line.lstrip("+ ")))

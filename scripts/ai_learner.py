@@ -141,7 +141,7 @@ def word_input(e: dict) -> tuple[dict, dict, dict]:
                 fi += 1
                 fv[fid] = m["vi"]
                 row = {"id": fid, "vi": short(m["vi"], 200), "src": g.get("source", "")}
-                exs = [f"{x['en']} = {x['vi']}" for x in m.get("examples", [])[:2]]
+                exs = [f"{x['en']} = {x['vi']}" for x in m.get("examples", []) if x.get("vi")][:2]
                 if exs:
                     row["ex"] = exs
                 vis.append(row)
