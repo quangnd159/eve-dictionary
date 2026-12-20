@@ -87,7 +87,7 @@ def attach_learner(byword: dict) -> None:
                             s.setdefault("vi_examples", []).extend(m["examples"])
                         moved += 1
                     else:
-                        keep.append(m)
+                        keep.append({**m, "vi": text} if text != m["vi"] else m)
                 if keep:
                     groups.append({**g, "meanings": keep})
             b["vi"] = groups

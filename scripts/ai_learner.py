@@ -69,7 +69,8 @@ fvdp: for every f id given, one of: the Wiktionary sense id it translates; "none
 this headword that the Wiktionary senses do not cover; "wrong" if it is garbled, belongs to a different word, or \
 mistranslates. Use "wrong" only when you are sure. If only part of it is right (the text runs into another word's \
 meaning, or a garbled tail), give the sense id, then " :: ", then only the right part, copied exactly from the \
-given text without changing a character: "a2.1 :: tử tế, ân cần, có lòng tốt".
+given text without changing a character: "a2.1 :: tử tế, ân cần, có lòng tốt" (or "none :: …" when the right \
+part is a meaning the senses do not cover).
 
 Before answering, check every sense:
 - It is how the word is used in standard English today, and the example is a sentence a careful native speaker \
@@ -180,9 +181,10 @@ def word_forms(w: str) -> list[str]:
 
 
 def find_word(text: str, forms: set[str], headword: str = "") -> list[int] | None:
-    low = text.lower()
+    low = text.lower().replace("\u2019", "'")
     for f in sorted(forms, key=len, reverse=True):
-        m = re.search(r"(?<!\w)" + re.escape(f) + r"(?!\w)", low)  # "fifteen-love" counts
+        lead = "" if f.startswith("'") else r"(?<!\w)"  # clitics attach: "'m" in "I'm"
+        m = re.search(lead + re.escape(f) + r"(?!\w)", low)  # "fifteen-love" counts
         if m:
             return [m.start(), m.end()]
     parts = headword.lower().split()
@@ -239,8 +241,8 @@ def check(ans: dict, e: dict, senses: dict, fv: dict) -> tuple[dict | None, list
             fmap[fv[fid]] = senses[v][1]
         elif " :: " in v:
             sid, keep = (x.strip() for x in v.split(" :: ", 1))
-            if sid in senses and keep and all(x in fv[fid] for x in pieces(keep)):
-                fmap[fv[fid]] = [senses[sid][1], keep]
+            if (sid in senses or sid == "none") and keep and all(x in fv[fid] for x in pieces(keep)):
+                fmap[fv[fid]] = [senses[sid][1] if sid in senses else "none", keep]
             else:
                 errs.append(f"fvdp {fid}: the kept part must be pieces of the given text, copied exactly")
     if errs:
