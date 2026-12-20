@@ -2,8 +2,11 @@
 
 *[Tiếng Việt](README.md) · English*
 
-An English–English–Vietnamese learner's dictionary compiled from open sources. Every entry combines:
+An English–English–Vietnamese learner's dictionary compiled from open sources, with a Vietnamese–English dictionary (**EVE-VA**). Every entry combines:
 
+- **Common meanings** (labelled **AI**) at the top of 22,067 core words and phrases: the senses a learner needs, most common first, each with a plain-English definition, grammar and register labels ([C], [T], informal…), Vietnamese equivalents, and an example sentence with its translation. Claude wrote this layer from Wiktionary and FVDP. Every answer is checked automatically, then judged independently by another model: Opus re-read all 28,975 senses of the CEFR words and found 0.2% wrong (since rewritten), and Codex found none wrong in a 50-word sample. The full Wiktionary and FVDP content follows below it
+- **FVDP sorted out**: while writing that layer, Claude also says which English sense each FVDP meaning translates. 45,479 FVDP meanings moved onto their sense, 1,894 had a garbled part cut off, and 1,404 that were garbled or another word's were dropped
+- **Vietnamese–English (EVE-VA)**: look up "lối sống" and find *lifestyle*; "từ bỏ" gives *abandon*, *resign*, *give up*… 63,152 entries, built from the common-meanings layer (labelled AI) and Wiktionary's translation tables. Each English word shows its part of speech, CEFR level and the definition of that sense
 - **English definitions** with usage labels (tr./intr., C/U, informal, obsolete…), examples with the headword in bold, synonyms/antonyms, derived terms and etymology (Wiktionary)
 - **Vietnamese meanings** by part of speech, with bilingual examples and idioms (thành ngữ), from FVDP/OVDP with vi.wiktionary as a fallback
 - **Per-sense Vietnamese equivalents** (`→ ngân hàng`) taken from Wiktionary translation tables and aligned to the matching English sense
@@ -15,30 +18,31 @@ An English–English–Vietnamese learner's dictionary compiled from open source
 - **Collocations** mined from two independent corpora (Wikipedia and FineWeb-Edu): *verb + problem: solve, address, pose, overcome*; *adj + rain: heavy, torrential*; *depend + on*. Each comes with a real example sentence. 45,022 collocations on 8,045 entries. A hand audit of 300 random displayed items found 1 wrong and 7 weak, giving **99.7%** precision (97.3% if weak items count as errors). Every verdict is in [docs/collocation-audit.md](docs/collocation-audit.md)
 - **Word families** (*decide → decision, decisive*) from Open English WordNet, and **WordNet-confirmed synonyms**
 - **US IPA for inflected and derived words** (*smiled*, *additionally*) from CMUdict, used only when Wiktionary's IPA for the base word confirms it
+- **Phrases ranked by real use**: wordfreq has no counts for phrases, so *give up*, *look after* and *take part* used to sit in the extended tier with no Vietnamese. Each phrase is now counted with its forms (*gave up*, *giving up*) in two corpora; 3,797 phrases are core words
 
 Every addition is filtered for correctness first. The rules and measured accuracy are in [docs/BUILD.md](docs/BUILD.md).
 
 ## Download
 
-Ready-to-use builds are on the [Releases page](https://github.com/quangnd159/eve-dictionary/releases/latest): `EVE-stardict.zip` (GoldenDict, KOReader and other desktop readers), `EVE-stardict-lite.zip` (CrossInk / CrossPoint) and `eve.jsonl.gz` (the full dataset, for building other formats).
+Ready-to-use builds are on the [Releases page](https://github.com/quangnd159/eve-dictionary/releases/latest): `EVE-stardict.zip` (GoldenDict, KOReader and other desktop readers), `EVE-stardict-lite.zip` (CrossInk / CrossPoint) and `eve.jsonl.gz` (the full dataset, for building other formats). Each zip holds two folders: `EVE` (English–English–Vietnamese) and `EVE-VA` (Vietnamese–English).
 
 ## Outputs
 
 | Target | Folder | Size | Contents |
 |---|---|---|---|
-| StarDict (full): GoldenDict, GoldenDict-ng, KOReader… | `dist/stardict/EVE/` (zip: `EVE-stardict.zip`) | 129 MB (zip 117 MB) | 683k headwords, `.syn` with 528k inflected forms, dictzip, typeset HTML (inline styles, so it never affects other dictionaries), clickable cross-links |
-| StarDict lite: CrossInk / CrossPoint Reader and other small e-readers | `dist/stardict-lite/EVE/` (zip: `EVE-stardict-lite.zip`) | 245 MB (zip 59 MB) | 659k articles + 552k index rows for inflected forms and other spellings that open the lemma's article, uncompressed `.dict`, pre-built `.oft`/`.cspt` accelerators, e-ink layout built from what CrossInk renders (bold/underlined headings, numbered English senses, bulleted Vietnamese, indented examples) |
-| Canonical dataset | `dataset/eve.jsonl.gz`, `dataset/eve.sqlite` | 94 MB / 609 MB | Source of truth for every export. See [docs/SCHEMA.md](docs/SCHEMA.md) |
+| StarDict (full): GoldenDict, GoldenDict-ng, KOReader… | `dist/stardict/EVE/`, `dist/stardict/EVE-VA/` (zip: `EVE-stardict.zip`) | 133 MB + 8 MB (zip 135 MB) | 683k headwords, `.syn` with 528k inflected forms, dictzip, typeset HTML (inline styles, so it never affects other dictionaries), clickable cross-links |
+| StarDict lite: CrossInk / CrossPoint Reader and other small e-readers | `dist/stardict-lite/EVE/`, `dist/stardict-lite/EVE-VA/` (zip: `EVE-stardict-lite.zip`) | 257 MB + 23 MB (zip 70 MB) | 659k articles + 552k index rows for inflected forms and other spellings that open the lemma's article, uncompressed `.dict`, pre-built `.oft`/`.cspt` accelerators, e-ink layout built from what CrossInk renders (bold/underlined headings, numbered English senses, bulleted Vietnamese, indented examples) |
+| Canonical dataset | `dataset/eve.jsonl.gz`, `dataset/eve.sqlite` | 100 MB / 632 MB | Source of truth for every export. See [docs/SCHEMA.md](docs/SCHEMA.md) |
 
-The lite folder is bigger on disk than the full one even though it has less content. The full build compresses its articles with dictzip. The lite build stores them uncompressed, so the e-reader can read an article straight from the SD card without unpacking it in its small memory. It also stores a second copy of the lemma's article for about 9,000 inflected forms with meanings of their own (*taken*, *disgusting*), because CrossInk can't follow links. Because uncompressed text zips well, the lite download is still the smaller one: about 59 MB against 117 MB.
+The lite folder is bigger on disk than the full one even though it has less content. The full build compresses its articles with dictzip. The lite build stores them uncompressed, so the e-reader can read an article straight from the SD card without unpacking it in its small memory. It also stores a second copy of the lemma's article for about 9,000 inflected forms with meanings of their own (*taken*, *disgusting*), because CrossInk can't follow links. Because uncompressed text zips well, the lite download is still the smaller one: about 70 MB against 135 MB.
 
 ### Install in GoldenDict
 1. Unzip `dist/stardict/EVE-stardict.zip` into a folder GoldenDict scans (Edit → Dictionaries → Sources → Files, tick *Recursive*).
-2. Rescan. The dictionary is called **"EVE - từ điển Anh Anh Việt"**.
+2. Rescan. Two dictionaries appear: **"EVE - từ điển Anh Anh Việt"** and **"EVE - từ điển Việt Anh"**.
 
 ### Install on CrossInk (Xteink X3/X4)
-1. Copy the **folder** `dist/stardict-lite/EVE/` to the SD card as `/.dictionaries/EVE/` (or `/dictionaries/EVE/`; don't nest it as `EVE/EVE`).
-2. On the device, go to **Settings → Reader → Dictionary → EVE - từ điển Anh Anh Việt**.
+1. Copy the **folder** `dist/stardict-lite/EVE/` to the SD card as `/.dictionaries/EVE/` (or `/dictionaries/EVE/`; don't nest it as `EVE/EVE`). For Vietnamese–English, also copy `EVE-VA/` as `/.dictionaries/EVE-VA/`.
+2. On the device, go to **Settings → Reader → Dictionary → EVE - từ điển Anh Anh Việt** (or **EVE - từ điển Việt Anh** when reading Vietnamese books).
 3. **For exact IPA, install an SD-card dictionary font.** The built-in fonts cover Vietnamese but not IPA symbols (ə, ʃ, ŋ, ˈ…), so CrossInk shows ASCII lookalikes instead (ʃ → sh, ə → e). Download a font with pronunciation symbols from [Inky → Downloads](https://inky.crossink.dev/#downloads), unzip it into `/.fonts/`, then pick it under **Settings → Reader → Font Options** (dictionary font).
 
 The lite build already contains the `.oft`/`.cspt` files that CrossInk's `dictionary_tools.py prep` (or Inky) would generate, so lookups are fast from the first use. Upstream CrossPoint 1.5+ also reads StarDict and should accept the same folder, but only the CrossInk tooling has been used to test it.
@@ -80,6 +84,11 @@ sources/ ──parse_*.py, colloc_*.py──▶ build/intermediate/ ──merge.
   - `enrich_ipa.py` + `cmudict_ipa.py`: fills missing US IPA from CMUdict, only when a related word confirms it
   - `enrich_family.py`: word families (decide → decision, decisive)
   - `enrich_collocations.py`: attaches collocations whose two words are both common EVE entries
+  - `enrich_ai.py`: attaches the common-meanings layer (AI) and moves FVDP meanings onto their sense, trims garbled parts and drops wrong ones
+- `phrase_counts.py`: counts each phrase with its forms in the two corpora, to rank phrases
+- `ai_learner.py`: Claude writes the common-meanings layer for each core word; every answer is checked automatically. Answers are kept in `sources/ai/`, so a rebuild needs no AI calls
+- `ai_review.py`: another model (Codex, or another Claude model) judges each sense ok / minor / wrong; words judged wrong are rewritten with the reviewer's notes
+- `export_reverse.py`: the Vietnamese–English dictionary EVE-VA
 - `render.py`: HTML profiles (`RICH`, `LEAN`). Sense, example, synonym and collocate limits are fields on `Profile`
 - `stardict.py`: dependency-free StarDict writer (idx/syn/ifo, dictzip with random-access table)
 - `verify_stardict.py`: re-reads the output as a client would (sort order, counts, syn ordinals, dictzip chunk decoding), and checks entries that have broken before (*love* leads its group, *December* has "tháng mười hai", *lead* shows both pronunciations)
@@ -90,11 +99,12 @@ Read `dataset/eve.sqlite` (or stream `eve.jsonl.gz`) and write an exporter besid
 ### Tiers (used to decide which words get collocations, word families and CMUdict pronunciations)
 | Tier | Rule | Count |
 |---|---|---|
-| 1 core | in a CEFR list, or single word with Zipf ≥ 3 | 27,887 |
-| 2 common | single word with Zipf ≥ 1.5, or a phrase with both English and Vietnamese content | 92,268 |
-| 3 extended | has English definitions or general Vietnamese meanings | 563,005 |
+| 1 core | in a CEFR list, or single word with Zipf ≥ 3, or a phrase with corpus Zipf ≥ 3.5 | 31,387 |
+| 2 common | single word with Zipf ≥ 1.5, or a phrase with corpus Zipf ≥ 2.5 or with both English and Vietnamese content | 104,841 |
+| 3 extended | has English definitions or general Vietnamese meanings | 546,927 |
 
-wordfreq ignores case and strips symbols, so only the main spelling of a word gets its frequency (*love*, not *LoVe*), and headwords it reads as another word get none (*A+*, *the-*, *-like*). Both builds have the same headwords. FVDP's specialist glossaries (kinh tế, kỹ thuật…) are not used: in a hand check, about one in eight terms was wrong or doubtful. See [docs/BUILD.md](docs/BUILD.md).
+A phrase's Zipf comes from how often it (with its forms) appears as contiguous words in FineWiki and FineWeb-Edu, put on wordfreq's scale by the offset measured on a sample of single words counted the same way: *in order to* 5.41, *give up* 4.51, *look after* 3.99. 
+wordfreq ignores case and strips symbols, so only the main spelling of a word gets its frequency (*love*, not *LoVe*), and headwords it reads as another word get none (*A+*, *the-*, *-like*). A word the corpora almost only use in a spelling EVE lacks gets only its own share: *nyc* (texting for "nice") had *NYC*'s frequency and was a core word; 2,424 entries are recalculated this way. Both builds have the same headwords. FVDP's specialist glossaries (kinh tế, kỹ thuật…) are not used: in a hand check, about one in eight terms was wrong or doubtful. See [docs/BUILD.md](docs/BUILD.md).
 
 ## Sources & licences
 
@@ -110,7 +120,8 @@ wordfreq ignores case and strips symbols, so only the main spelling of a word ge
 | [CMUdict](https://github.com/cmusphinx/cmudict) | BSD-2-Clause | US IPA for inflected/derived words (only when confirmed by Wiktionary) |
 | [Open English WordNet 2025](https://github.com/globalwordnet/english-wordnet) | CC BY 4.0 | word families, synonym confirmation |
 | [FineWiki](https://huggingface.co/datasets/HuggingFaceFW/finewiki) (English Wikipedia) | CC BY-SA 4.0 / GFDL | collocations, collocation examples, which capitalisation is usual |
-| [FineWeb-Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu) | ODC-By 1.0 | collocations (second, independent corpus), which capitalisation is usual |
+| [FineWeb-Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu) | ODC-By 1.0 | collocations (second, independent corpus), which capitalisation is usual, phrase frequency |
+| Claude (Anthropic), written from the sources above | released with the dataset | the common-meanings layer (labelled AI), sorting FVDP's meanings, most EVE-VA keys. Kept separately in `sources/ai/` |
 
 **Code:** the build scripts and docs are MIT-licensed (see [LICENSE](LICENSE)).
 
@@ -118,7 +129,8 @@ wordfreq ignores case and strips symbols, so only the main spelling of a word ge
 
 ## Known limitations
 - FVDP dates from the 2000s. Some glosses are old-fashioned, and some source text is damaged: two stretches lost three letters (repaired where the repair is clear, otherwise dropped), and some lines are cut off or garbled (dropped). Its pronunciations are not used at all: about one in five sampled was wrong or garbled, so a word without a Wiktionary or confirmed CMUdict pronunciation shows none.
-- Some core words have no Vietnamese, because FVDP predates them or lists them only under their root (*burger*, *lifestyle*, *strongly*, *teaspoon*): 197 CEFR words. They are left without Vietnamese rather than given a made-up translation.
+- The common-meanings layer is written by AI and can be wrong. The measured error rate is low (0.2% when Opus re-read every CEFR word, none in Codex's 114-sense sample), but about 11–14% of senses were judged "minor": understandable, with a translation or example that could be more natural (*travesty of justice*: "trò hề công lý"). The layer covers 22,067 core words and phrases; inflections (*went*, *edges*) use their lemma's, and proper names and symbols have none. Core words outside the CEFR lists were written with Sonnet and have not had the full re-read the CEFR words had.
+- Every CEFR word now has Vietnamese, including the 197 FVDP lacks (*burger*, *lifestyle*, *strongly*, *teaspoon*), but for those the Vietnamese comes only from the AI layer.
 - When FVDP's Vietnamese can't be matched to one of Wiktionary's etymologies with evidence, it stands in its own block without English beside it (the first *lead* noun block).
 - CEFR covers about 8.8k headwords. No level is estimated for words outside those lists.
 - Wiktionary's sense lists are exhaustive. The lite build shows the first 8 senses per part of speech, skips obsolete/archaic senses when common ones exist, and notes "+N more senses".

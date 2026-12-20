@@ -13,8 +13,9 @@ sources/                    parse_*.py                 build/intermediate/      
  tatoeba                ──▶ parse_tatoeba.py       ──▶ tatoeba.jsonl.gz       ─┤    ├ enrich_examples            │
  oewn (WordNet 2025)    ──▶ parse_oewn.py          ──▶ oewn.jsonl.gz          ─┤    ├ enrich_ipa (+cmudict)      │
  corpus (FineWiki,      ──▶ colloc_extract.py      ──▶ build/colloc/*.pkl          ├ enrich_family              ▼
-         FineWeb-Edu)        colloc_score.py       ──▶ collocations.jsonl.gz  ─┘    └ enrich_collocations   export_stardict.py
-                                                                                                          + render.py
+         FineWeb-Edu)        colloc_score.py       ──▶ collocations.jsonl.gz  ─┤    ├ enrich_collocations   export_stardict.py
+                             phrase_counts.py      ──▶ phrase_counts.json     ─┤    └ enrich_ai             + render.py
+ ai/learner*.jsonl      ◀── ai_learner.py, ai_review.py (Claude; reads pre_ai.sqlite) ─┘                    export_reverse.py
 ```
 
 ## 1. Core merge (`merge.py`)
@@ -31,6 +32,8 @@ sources/                    parse_*.py                 build/intermediate/      
   - **FVDP articles holding another word:** *india* holds *Indian*'s article (/'indjən/, "người Ân-ddộ; người da đỏ"), *malawi* "người Malauy" (a Malawian), *jordan* only a fragment ("ùi màng để đi đái đêm)"). The text is clean, so nothing detects them; they were found by checking every lowercase FVDP article whose capitalised twin is a country, and are not used. A wider search, for articles whose pronunciation matches a neighbouring headword, found almost only intact meanings under a damaged pronunciation, so it is not used as a rule.
   - **Case variants:** *love*, *Love* and *LoVe* are separate entries, but wordfreq ignores case, so all three got love's frequency, and with it tier 1 and the enrichment that tier allows. In each group one main variant keeps the frequency (`case_variants` lists the others in order); the others get `variant_of`, no frequency band and a tier from their own content (*LoVe*, a fandom pairing, had been a core word). The main variant is chosen by, in order: a CEFR listing; having content beyond surname, given-name and place senses (*Sawyer* is only a surname, so *sawyer* leads); how often each spelling is used mid-sentence in the two corpora, where nothing forces a capital (`case_counts.py`: *Japan* 53,576, *japan* 70; *may* 482,897, *May* 93,859), when the group has 20 or more uses; having Vietnamese meanings, on the part of speech or on a sense; the number of senses and meanings; lowercase. An acronym's Vietnamese doesn't lift it above a richer lowercase word, since they are different words (*ARTS*, an airbag system). The StarDict builds show each group as one article, main variant first, because readers list case-insensitive matches in index order, where *LoVe* sorts before *love*.
   - **Frequency of symbols and affixes:** wordfreq strips what it does not count as a letter, so *A+*, */a*, *the-* and *-like* were given the frequency of *a*, *the* and *like* (*the-* was the most common word in the dictionary). When wordfreq reads a headword as a single different token, the headword gets no frequency: 2,141 entries.
+  - **Frequency of phrases** (`phrase_counts.py`, `phrase_frequency`): wordfreq has no counts for phrases, so a phrase used to get the frequency of its rarest word, which put *give up*, *look after* and *set up* in the extended tier with no Vietnamese. Each phrase is now counted with its inflected forms (*gave up*, *giving up*), case-insensitively, as contiguous words in the two corpora, and put on wordfreq's scale by the offset measured on a sample of single words counted the same way: *in order to* 5.41, *give up* 4.51, *look after* 3.99. Separated uses (*give it up*) aren't counted, so the figures are a floor; literal uses are (*go to* in "go to school"), which is what a learner meets. Phrases made only of function words with an article or possessive (*to the*, *of his*) keep no count, since Wiktionary lists them for a rare sense the count says nothing about. 114,221 phrases have a corpus frequency; a phrase is core at 3.5 and common at 2.5.
+  - **Frequency borrowed from a missing spelling** (`borrowed_frequency`): a word alone in its case group can still carry another spelling's frequency when EVE lacks that spelling. *nyc* (texting for "nice") had *NYC*'s 4.05 and was a core word; *laval* and *tattersall* had their places' and surnames'. When the corpora show a spelling is at most 5% of 20 or more mid-sentence uses, wordfreq's figure is scaled to its share (*cad*: 41 of 1,603 uses, 3.41 → 1.82), or dropped when it has none. CEFR words keep theirs.
 - **FVDP clean-up** (`parse_fvdp.py`, `clean_fvdp` in `merge.py`). FVDP's economics and IT glossaries went through a Vietnamese input method at some point, which mangled some of their English. A headword only FVDP has is checked before it is kept:
 
   | Problem | Rule |
@@ -53,6 +56,7 @@ sources/                    parse_*.py                 build/intermediate/      
   | Idiom headings with Vietnamese in them: keyboard mojibake ("to go bút", "to hảden the neck", "to dig fỏ") or a meaning filed as an idiom ("ngừng (làm việc)" under *lay*) | a bracketed label is removed ("the man in (mỹ: on) the street", "to sign up (Mỹ)"); an idiom with Vietnamese left is dropped |
   | An empty cross-reference idiom glued onto the next one: "to lay away" followed by "to lay aside to lay before" (to lay away = to lay aside; then *to lay before*) | split back (*lay*, *laid*, *play*, *roll*) |
   | English typos in idioms and example sentences, about 2% of each: "to lock the stablw door after the horse has been stolen", "sauce for the goose is suace for the gander", "the reek of tobaco", "to stanf near the fire" | an idiom or example goes when one of its words is unknown to both wordfreq and English Wiktionary (which still knows the rare real ones: *kailyard*, *dimissory*, *jugful*). Unbalanced brackets are removed ("to save one's neck]") |
+  | Example lines with " : " instead of "+" between English and Vietnamese (*hometown*: "My hometown has a beautiful beach : Quê tôi có bãi biển đẹp"), and untranslated fragments ("t to die down" under *die*, "ắ" and "...f" under *jack-priest*) | split at " : " when the right side is Vietnamese; an untranslated example is kept only if it has five or more words (*oblivion*: "Hundreds of homes were bombed into oblivion during the first week of the war") |
   | Field labels written as abbreviations: "<thgt> tiệc ngọt", "<Mỹ><qsự><lóng> …" | expanded to the labels used elsewhere: "(thông tục) tiệc ngọt", "(Mỹ, quân sự, từ lóng) …" |
 
   Vietnamese Wiktionary also files some non-English words under English: Vietnamese ("chiến tranh", "phở"), other scripts ("πίτσα", "白宮") and copies of FVDP's mojibake ("other thíng equal"). A headword that only Vietnamese Wiktionary has is dropped if it is one of these.
@@ -183,7 +187,54 @@ Collocates are ranked by logDice. The full build shows 6 per pattern, the lite b
 
 **Measured accuracy:** a random sample of displayed collocations is evaluated by hand before each release, and rules are tightened after every error. For this release, 300 random items gave 292 correct, 7 weak (true but not worth teaching) and 1 wrong. That is **99.7%** precision, or 97.3% counting weak items as errors. Every verdict, and the earlier audits, are in [collocation-audit.md](collocation-audit.md).
 
-## 7. Export (`render.py`, `export_stardict.py`, `stardict.py`, `verify_stardict.py`)
+## 7. Learner layer: AI (`ai_learner.py`, `ai_review.py`, `enrich_ai.py`)
+
+Wiktionary's sense lists are exhaustive and follow history, not use, and FVDP's Vietnamese is tied to no English sense and is sometimes garbled. For core words this layer puts what a learner needs first. It is the only content in EVE written by a model. It is labelled AI wherever it shows ("Nghĩa thông dụng" with an AI tag in the full build, "(AI)" in the lite build and in EVE-VA), it is kept in `sources/ai/` apart from source data, and a rebuild reads it from there without calling a model.
+
+**What the model sees and returns.** For each headword, the model sees its English Wiktionary senses by part of speech and etymology (gloss, tags, one short example, the sense's translation-table Vietnamese) and its FVDP and Vietnamese Wiktionary meanings with up to two bilingual examples. `ai_learner.py show WORD` prints exactly this. It returns:
+- **The senses a learner needs**, most common first, usually 1–4 per part of speech. Each has:
+  - the Wiktionary senses it covers;
+  - a new plain-English definition of at most 20 words, not copied from Wiktionary or any published dictionary;
+  - grammar codes ([C], [T], [+ to infinitive]…) and a register label;
+  - 1–3 Vietnamese equivalents;
+  - one example of 6–16 words with a natural Vietnamese translation.
+- **A verdict on every FVDP meaning**, one of:
+  - the Wiktionary sense it translates;
+  - "none": right, but not a sense Wiktionary lists;
+  - "wrong": garbled, another word's, or a mistranslation;
+  - a sense plus the part of the line that is right, copied exactly ("a2.1 :: tử tế, ân cần, có lòng tốt"). "none :: những năm ba mươi" keeps the right part of a line no sense covers: *thirty*'s FVDP line goes on to describe the forties.
+
+**Checks.** An answer is kept only if it passes all of these:
+- the senses it points to exist and have its part of speech;
+- each definition has at most 26 words;
+- the Vietnamese and the example's translation are Vietnamese;
+- each example uses the headword or one of its forms (a clitic may be attached: *'m* in "I'm");
+- a kept part of an FVDP line is pieces of that line, copied exactly.
+
+A word that fails is asked again once with the errors, then left out. Answers store the glosses and FVDP text they point to, not ids, so the layer still attaches after the sources are rebuilt. A sense whose gloss has gone is skipped and counted: none in this release.
+
+**Coverage and models.** 8,655 CEFR words were written with Claude Opus, and 13,412 other tier-1 words and phrases with Opus, then Sonnet. Inflections show their lemma's layer, and proper names and symbols have none. *IMO* is left out because its only Wiktionary sense was an unexpanded template ("Template:init of."); such glosses are now dropped by the parser.
+
+**Main meanings that head their subsenses.** Wiktionary sometimes gives a word's main meaning only as the heading of its subsenses. *stepmother* has "A woman who is a subsequent wife or partner of a person's parent…" only as the parent of a figurative sense and an animal sense, so the model, shown only the subsenses, wrote *stepmother* without its main meaning. These headings are now offered as senses of their own, except headers such as "Terms relating to animals." and ones ending in ":". A reference to one resolves to its first subsense, where the full entry shows the heading. 1,085 core words have such a heading and were rewritten.
+
+**Measured quality.** `ai_review.py` asks another model to judge each sense: *ok*, *minor* (understandable, but the wording or a translation could be better) or *wrong* (a learner would be misled).
+
+| Review | Senses | ok | minor | wrong |
+|---|---|---|---|---|
+| Opus, every CEFR word | 28,975 | 86% | 14% | 65 (0.2%) |
+| Codex (OpenAI), 50 random words of the final layer | 114 | 89% | 11% | 0 |
+
+The 63 words with a wrong sense were rewritten with the reviewer's notes. For example, *fast* "ăn chay" (eating vegetarian) became "nhịn ăn", and a gun's *hammer* "cò súng" (the trigger) became "búa (súng)". Answers regenerated after review (`learner-fixes*.jsonl`) replace earlier ones. During development, Codex samples measured 87% ok, 11% minor and 2% wrong; the prompt's fourth revision brought wrong down to 1.5%. Tier-1 words outside CEFR have had only the sample review.
+
+**What `enrich_ai.py` does with it.**
+- Attaches the senses as `learner` (see [SCHEMA.md](SCHEMA.md)).
+- Moves each FVDP meaning onto the sense it translates (45,479). When the model kept only part of a line, only that part moves (1,894).
+- Drops the meanings judged wrong (1,404) and the blocks they leave empty (1,787).
+- Leaves FVDP meanings judged "none" where they were.
+
+The dataset before this step is saved as `build/intermediate/pre_ai.sqlite`, which is what `ai_learner.py` reads.
+
+## 8. Export (`render.py`, `export_stardict.py`, `stardict.py`, `verify_stardict.py`)
 
 Both builds are rendered from the same dataset using two profiles.
 
@@ -226,7 +277,20 @@ Both builds are rendered from the same dataset using two profiles.
     - It never uses a vulgar, slang, offensive, sexual or obsolete sense, or a gloss that is itself a pointer ("US spelling of randomise", "dạng thay thế của wind chimes"). A dated, rare or derogatory sense may stand in (*gamp*: umbrella).
     - An etymology whose first sense is a pointer is mainly a variant, so its other senses are fringe and are skipped (*sussing*: sus is "alternative spelling of suss"; its "suspend an account" sense is not the digest).
 
-`verify_stardict.py` reads each build back the way a client would: sort order, counts, synonym ordinals and dictzip chunks. Every lite article is also checked to parse as XML, because CrossInk falls back to plain text on malformed HTML.
+**Vietnamese–English, EVE-VA** (`export_reverse.py`).
+- **Keys** are short Vietnamese equivalents:
+  - each learner sense's equivalents, split at ";" with hints in parentheses left out ("chuột (máy tính)" is found under "chuột");
+  - for words without a learner layer, Wiktionary's translation-table terms.
+
+  FVDP's meanings aren't keys: they are explanations ("cái đại khái giống như, cái gần giống"), not equivalents.
+- **Order.** An article lists up to 20 English words:
+  1. words a learner knows first (A1–B2, or Zipf ≥ 4 without a level, like *give up*), then advanced ones, then the rest;
+  2. within each band, words whose main sense has the key as its first equivalent come first;
+  3. then CEFR level and frequency.
+
+  Level and frequency alone put *bin* ("gạt bỏ; từ bỏ", a minor verb sense) before *abandon* under "từ bỏ"; fit alone put *relinquish*, *waive* and *renounce* first.
+
+`verify_stardict.py` reads each build back the way a client would: sort order, counts, synonym ordinals and dictzip chunks. Every lite article is also checked to parse as XML, because CrossInk falls back to plain text on malformed HTML. It also checks the entries that have broken before: *love* leads its group, *December* has "tháng mười hai", *lead* shows both pronunciations, words with a borrowed frequency show none (*laval*), the learner layer is above the full entry and always labelled AI, and EVE-VA puts *abandon* first under "từ bỏ".
 
 ## Reproducing
 
@@ -235,5 +299,16 @@ make                       # downloads sources on first run, then parse → merg
 make collocations                        # this release: shard 000_00000 of each corpus, 35M words each (~5 h on an M-series GPU)
 make collocations WIKI_SHARDS="000_00000 000_00001" COLLOC_WORDS=50000000   # more data
 ```
+
+The learner layer is read from `sources/ai/`; writing it again needs the Claude CLI (`claude -p`) and, for the Codex review, the Codex CLI:
+
+```bash
+python scripts/ai_learner.py show stepmother                                   # what the model sees for one word
+python scripts/ai_learner.py run sources/ai/ai-cefr.txt sources/ai/learner.jsonl --model opus --batch 5 --jobs 8
+python scripts/ai_review.py sources/ai/learner.jsonl 99999 build/review-all.json --engine opus --jobs 6
+python scripts/ai_learner.py run WRONG.txt sources/ai/learner-fixes.jsonl --model opus --notes build/review-all.json
+```
+
+Both scripts wait when the subscription's usage limit is reached and resume from what is already written.
 
 Corpus parsing is the only slow step: about 5k tokens/s on an Apple-silicon GPU. Everything else runs in a few minutes. Exact source URLs and retrieval dates are in `sources/SOURCES.json` and in the dataset's `_meta` line.

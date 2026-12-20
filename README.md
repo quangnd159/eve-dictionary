@@ -2,8 +2,11 @@
 
 *Tiếng Việt · [English](README.en.md)*
 
-Từ điển Anh–Anh–Việt cho người học, tổng hợp từ các nguồn mở. Mỗi mục từ gồm:
+Từ điển Anh–Anh–Việt cho người học, tổng hợp từ các nguồn mở, kèm một từ điển Việt–Anh (**EVE-VA**). Mỗi mục từ gồm:
 
+- **Nghĩa thông dụng** (gắn nhãn **AI**) đứng đầu mục, trên 22.067 từ và cụm từ cốt lõi: những nghĩa người học cần, nghĩa hay gặp nhất trước, mỗi nghĩa có định nghĩa tiếng Anh dễ hiểu, nhãn ngữ pháp và văn phong ([C], [T], informal…), từ tương đương tiếng Việt và một câu ví dụ kèm bản dịch. Phần này do Claude viết dựa trên Wiktionary và FVDP, mọi câu trả lời đều qua kiểm tra tự động, rồi được một mô hình khác đánh giá độc lập: Opus đọc lại toàn bộ 28.975 nghĩa của từ CEFR và thấy 0,2% sai (đã viết lại), Codex chấm một mẫu 50 từ và không thấy nghĩa nào sai. Bên dưới vẫn là toàn bộ nghĩa từ Wiktionary và FVDP
+- **Nghĩa FVDP được sắp lại**: khi viết phần trên, Claude cũng cho biết mỗi nghĩa tiếng Việt của FVDP dịch nghĩa tiếng Anh nào. Nhờ vậy 45.479 nghĩa FVDP được chuyển về đúng nghĩa tiếng Anh, 1.894 nghĩa được cắt bỏ phần hỏng, 1.404 nghĩa hỏng hoặc của từ khác bị bỏ
+- **Từ điển Việt–Anh (EVE-VA)**: tra "lối sống" ra *lifestyle*, tra "từ bỏ" ra *abandon*, *resign*, *give up*… 63.152 mục, lấy từ phần nghĩa thông dụng (gắn nhãn AI) và bảng dịch của Wiktionary. Mỗi từ tiếng Anh có từ loại, cấp độ CEFR và định nghĩa của đúng nghĩa đó
 - **Định nghĩa tiếng Anh** kèm nhãn cách dùng (tr./intr., C/U, informal, obsolete…), ví dụ có in đậm từ đang tra, từ đồng nghĩa/trái nghĩa, từ phái sinh và từ nguyên (Wiktionary)
 - **Nghĩa tiếng Việt** theo từ loại, có ví dụ song ngữ và thành ngữ, lấy từ FVDP/OVDP; Wiktionary tiếng Việt dùng để bổ sung khi FVDP không có
 - **Nghĩa tiếng Việt cho từng nghĩa tiếng Anh** (`→ ngân hàng`), lấy từ bảng dịch của Wiktionary và gắn đúng vào nghĩa tương ứng
@@ -15,30 +18,31 @@ Từ điển Anh–Anh–Việt cho người học, tổng hợp từ các ngu�
 - **Kết hợp từ (collocation)** khai thác từ hai kho văn bản độc lập (Wikipedia và FineWeb-Edu): *verb + problem: solve, address, pose, overcome*; *adj + rain: heavy, torrential*; *depend + on*. Mỗi kết hợp có một câu ví dụ thật. Tổng cộng 45.022 kết hợp trên 8.045 mục từ. Kiểm tra thủ công 300 mục ngẫu nhiên: 1 sai, 7 chưa hay, tức độ chính xác **99,7%** (97,3% nếu tính cả mục chưa hay là sai). Từng kết quả kiểm tra nằm trong [docs/collocation-audit.md](docs/collocation-audit.md)
 - **Họ từ** (*decide → decision, decisive*) từ Open English WordNet, và **từ đồng nghĩa đã được WordNet xác nhận**
 - **Phiên âm Mỹ cho dạng biến đổi và từ phái sinh** (*smiled*, *additionally*) từ CMUdict, chỉ dùng khi IPA của từ gốc trên Wiktionary xác nhận
+- **Cụm từ được xếp hạng theo mức dùng thật**: wordfreq không đếm cụm từ, nên trước đây *give up*, *look after*, *take part* bị xếp vào hạng "mở rộng" và không có nghĩa tiếng Việt. Giờ mỗi cụm từ được đếm cùng các dạng của nó (*gave up*, *giving up*) trong hai kho văn bản; 3.797 cụm từ thành từ cốt lõi
 
 Mọi phần bổ sung đều được lọc độ chính xác trước. Quy tắc và tỉ lệ sai đo được nằm trong [docs/BUILD.md](docs/BUILD.md) (tiếng Anh).
 
 ## Tải về
 
-Bản dựng sẵn có ở [trang Releases](https://github.com/quangnd159/eve-dictionary/releases/latest): `EVE-stardict.zip` (GoldenDict, KOReader và các ứng dụng đọc trên máy tính), `EVE-stardict-lite.zip` (CrossInk / CrossPoint) và `eve.jsonl.gz` (toàn bộ dữ liệu, để làm định dạng khác).
+Bản dựng sẵn có ở [trang Releases](https://github.com/quangnd159/eve-dictionary/releases/latest): `EVE-stardict.zip` (GoldenDict, KOReader và các ứng dụng đọc trên máy tính), `EVE-stardict-lite.zip` (CrossInk / CrossPoint) và `eve.jsonl.gz` (toàn bộ dữ liệu, để làm định dạng khác). Mỗi file zip có hai thư mục: `EVE` (Anh–Anh–Việt) và `EVE-VA` (Việt–Anh).
 
 ## Các bản dựng
 
 | Bản | Thư mục | Dung lượng | Nội dung |
 |---|---|---|---|
-| StarDict đầy đủ: GoldenDict, GoldenDict-ng, KOReader… | `dist/stardict/EVE/` (zip: `EVE-stardict.zip`) | 129 MB (zip 117 MB) | 683 nghìn mục từ, `.syn` với 528 nghìn dạng biến đổi, nén dictzip, HTML trình bày sẵn (style nội tuyến, không ảnh hưởng từ điển khác), liên kết chéo bấm được |
-| StarDict lite: CrossInk / CrossPoint Reader và máy đọc nhỏ khác | `dist/stardict-lite/EVE/` (zip: `EVE-stardict-lite.zip`) | 245 MB (zip 59 MB) | 659 nghìn mục + 552 nghìn dòng chỉ mục cho dạng biến đổi và cách viết khác, mở thẳng mục của từ gốc; `.dict` không nén; có sẵn `.oft`/`.cspt` để tra nhanh; bố cục cho màn hình e-ink dựa trên những gì CrossInk hiển thị được (tiêu đề đậm/gạch chân, nghĩa tiếng Anh đánh số, nghĩa tiếng Việt gạch đầu dòng, ví dụ thụt lề) |
-| Dữ liệu gốc | `dataset/eve.jsonl.gz`, `dataset/eve.sqlite` | 94 MB / 609 MB | Nguồn cho mọi bản xuất. Xem [docs/SCHEMA.md](docs/SCHEMA.md) |
+| StarDict đầy đủ: GoldenDict, GoldenDict-ng, KOReader… | `dist/stardict/EVE/`, `dist/stardict/EVE-VA/` (zip: `EVE-stardict.zip`) | 133 MB + 8 MB (zip 135 MB) | 683 nghìn mục từ, `.syn` với 528 nghìn dạng biến đổi, nén dictzip, HTML trình bày sẵn (style nội tuyến, không ảnh hưởng từ điển khác), liên kết chéo bấm được |
+| StarDict lite: CrossInk / CrossPoint Reader và máy đọc nhỏ khác | `dist/stardict-lite/EVE/`, `dist/stardict-lite/EVE-VA/` (zip: `EVE-stardict-lite.zip`) | 257 MB + 23 MB (zip 70 MB) | 659 nghìn mục + 552 nghìn dòng chỉ mục cho dạng biến đổi và cách viết khác, mở thẳng mục của từ gốc; `.dict` không nén; có sẵn `.oft`/`.cspt` để tra nhanh; bố cục cho màn hình e-ink dựa trên những gì CrossInk hiển thị được (tiêu đề đậm/gạch chân, nghĩa tiếng Anh đánh số, nghĩa tiếng Việt gạch đầu dòng, ví dụ thụt lề) |
+| Dữ liệu gốc | `dataset/eve.jsonl.gz`, `dataset/eve.sqlite` | 100 MB / 632 MB | Nguồn cho mọi bản xuất. Xem [docs/SCHEMA.md](docs/SCHEMA.md) |
 
-Thư mục lite chiếm nhiều dung lượng hơn bản đầy đủ dù ít nội dung hơn. Bản đầy đủ nén các mục bằng dictzip. Bản lite để nguyên không nén, để máy đọc lấy thẳng một mục từ thẻ nhớ mà không phải giải nén trong bộ nhớ nhỏ của máy. Bản lite còn lưu thêm một bản sao mục của từ gốc cho khoảng 9.000 dạng biến đổi có nghĩa riêng (*taken*, *disgusting*), vì CrossInk không mở được liên kết. Văn bản không nén thì nén zip rất tốt, nên file tải về của bản lite vẫn nhỏ hơn: khoảng 59 MB so với 117 MB.
+Thư mục lite chiếm nhiều dung lượng hơn bản đầy đủ dù ít nội dung hơn. Bản đầy đủ nén các mục bằng dictzip. Bản lite để nguyên không nén, để máy đọc lấy thẳng một mục từ thẻ nhớ mà không phải giải nén trong bộ nhớ nhỏ của máy. Bản lite còn lưu thêm một bản sao mục của từ gốc cho khoảng 9.000 dạng biến đổi có nghĩa riêng (*taken*, *disgusting*), vì CrossInk không mở được liên kết. Văn bản không nén thì nén zip rất tốt, nên file tải về của bản lite vẫn nhỏ hơn: khoảng 70 MB so với 135 MB.
 
 ### Cài trên GoldenDict
 1. Giải nén `EVE-stardict.zip` vào một thư mục mà GoldenDict quét (Edit → Dictionaries → Sources → Files, đánh dấu *Recursive*).
-2. Bấm Rescan. Từ điển có tên **"EVE - từ điển Anh Anh Việt"**.
+2. Bấm Rescan. Hai từ điển hiện ra: **"EVE - từ điển Anh Anh Việt"** và **"EVE - từ điển Việt Anh"**.
 
 ### Cài trên CrossInk (Xteink X3/X4)
-1. Chép **thư mục** `EVE/` trong `EVE-stardict-lite.zip` vào thẻ nhớ thành `/.dictionaries/EVE/` (hoặc `/dictionaries/EVE/`; đừng để lồng thành `EVE/EVE`).
-2. Trên máy, vào **Settings → Reader → Dictionary → EVE - từ điển Anh Anh Việt**.
+1. Chép **thư mục** `EVE/` trong `EVE-stardict-lite.zip` vào thẻ nhớ thành `/.dictionaries/EVE/` (hoặc `/dictionaries/EVE/`; đừng để lồng thành `EVE/EVE`). Muốn tra Việt–Anh thì chép thêm thư mục `EVE-VA/` thành `/.dictionaries/EVE-VA/`.
+2. Trên máy, vào **Settings → Reader → Dictionary → EVE - từ điển Anh Anh Việt** (hoặc **EVE - từ điển Việt Anh** khi đọc sách tiếng Việt).
 3. **Muốn thấy đúng ký hiệu phiên âm, hãy cài phông từ điển trên thẻ nhớ.** Phông có sẵn hiển thị được tiếng Việt nhưng không có ký hiệu IPA (ə, ʃ, ŋ, ˈ…), nên CrossInk thay bằng chữ gần giống (ʃ → sh, ə → e). Tải một phông có ký hiệu phiên âm ở [Inky → Downloads](https://inky.crossink.dev/#downloads), giải nén vào `/.fonts/`, rồi chọn trong **Settings → Reader → Font Options** (phông từ điển).
 
 Bản lite đã có sẵn các file `.oft`/`.cspt` mà `dictionary_tools.py prep` của CrossInk (hoặc Inky) sẽ tạo, nên tra nhanh ngay từ lần đầu. CrossPoint bản gốc từ 1.5 trở lên cũng đọc được StarDict và hẳn sẽ nhận thư mục này, nhưng mới chỉ được thử bằng công cụ của CrossInk.
@@ -80,6 +84,11 @@ sources/ ──parse_*.py, colloc_*.py──▶ build/intermediate/ ──merge.
   - `enrich_ipa.py` + `cmudict_ipa.py`: bổ sung IPA Mỹ còn thiếu từ CMUdict, chỉ khi một từ liên quan xác nhận
   - `enrich_family.py`: họ từ (decide → decision, decisive)
   - `enrich_collocations.py`: gắn kết hợp từ khi cả hai từ đều là mục thông dụng trong EVE
+  - `enrich_ai.py`: gắn phần nghĩa thông dụng (AI) và chuyển nghĩa FVDP về đúng nghĩa tiếng Anh, cắt phần hỏng, bỏ nghĩa sai
+- `phrase_counts.py`: đếm số lần mỗi cụm từ xuất hiện (cùng các dạng của nó) trong hai kho văn bản, để xếp hạng cụm từ
+- `ai_learner.py`: Claude viết phần nghĩa thông dụng cho từng từ cốt lõi; mỗi câu trả lời được kiểm tra tự động. Kết quả lưu trong `sources/ai/`, nên dựng lại không cần gọi AI
+- `ai_review.py`: một mô hình khác (Codex, hoặc một mô hình Claude khác) chấm từng nghĩa là đúng / chưa hay / sai; những từ bị chấm sai được viết lại kèm nhận xét
+- `export_reverse.py`: từ điển Việt–Anh EVE-VA
 - `render.py`: các kiểu trình bày HTML (`RICH`, `LEAN`). Giới hạn số nghĩa, ví dụ, từ đồng nghĩa, kết hợp từ là các trường của `Profile`
 - `stardict.py`: bộ ghi StarDict không cần thư viện ngoài (idx/syn/ifo, dictzip có bảng truy cập ngẫu nhiên)
 - `verify_stardict.py`: đọc lại kết quả như một ứng dụng tra từ (thứ tự sắp xếp, số lượng, chỉ số syn, giải nén từng khối dictzip), và kiểm tra những mục dễ hỏng lại (*love* đứng đầu nhóm của nó, *December* có "tháng mười hai", *lead* có cả hai cách đọc)
@@ -90,11 +99,11 @@ sources/ ──parse_*.py, colloc_*.py──▶ build/intermediate/ ──merge.
 ### Hạng (tier: quyết định từ nào có kết hợp từ, họ từ và phiên âm CMUdict)
 | Hạng | Quy tắc | Số mục |
 |---|---|---|
-| 1 cốt lõi | có trong danh sách CEFR, hoặc là từ đơn có Zipf ≥ 3 | 27.887 |
-| 2 thông dụng | từ đơn có Zipf ≥ 1,5, hoặc cụm từ có cả nội dung tiếng Anh lẫn tiếng Việt | 92.268 |
-| 3 mở rộng | có định nghĩa tiếng Anh hoặc nghĩa tiếng Việt thông thường | 563.005 |
+| 1 cốt lõi | có trong danh sách CEFR, hoặc là từ đơn có Zipf ≥ 3, hoặc là cụm từ có Zipf ≥ 3,5 theo số lần xuất hiện trong kho văn bản | 31.387 |
+| 2 thông dụng | từ đơn có Zipf ≥ 1,5, hoặc cụm từ có Zipf ≥ 2,5 hoặc có cả nội dung tiếng Anh lẫn tiếng Việt | 104.841 |
+| 3 mở rộng | có định nghĩa tiếng Anh hoặc nghĩa tiếng Việt thông thường | 546.927 |
 
-wordfreq không phân biệt chữ hoa và bỏ qua ký hiệu, nên chỉ cách viết chính của một từ mới nhận mức phổ biến (*love*, không phải *LoVe*), còn những mục mà wordfreq đọc thành một từ khác thì không có (*A+*, *the-*, *-like*). Hai bản dựng có cùng danh sách mục từ. Các bảng thuật ngữ chuyên ngành của FVDP (kinh tế, kỹ thuật…) không được dùng: kiểm tra thủ công cho thấy khoảng một phần tám thuật ngữ sai hoặc đáng ngờ. Xem [docs/BUILD.md](docs/BUILD.md).
+Zipf của cụm từ được tính từ số lần cụm từ (cùng các dạng của nó) xuất hiện liền nhau trong FineWiki và FineWeb-Edu, quy về thang của wordfreq bằng độ lệch đo trên một mẫu từ đơn đếm cùng cách: *in order to* 5,41, *give up* 4,51, *look after* 3,99. wordfreq không phân biệt chữ hoa và bỏ qua ký hiệu, nên chỉ cách viết chính của một từ mới nhận mức phổ biến (*love*, không phải *LoVe*), còn những mục mà wordfreq đọc thành một từ khác thì không có (*A+*, *the-*, *-like*). Một từ mà kho văn bản gần như chỉ dùng ở cách viết khác, không có trong EVE, chỉ nhận phần tần suất của chính nó: *nyc* (viết tắt của "nice" khi nhắn tin) từng nhận tần suất của *NYC* và là từ cốt lõi; 2.424 mục như vậy được tính lại. Hai bản dựng có cùng danh sách mục từ. Các bảng thuật ngữ chuyên ngành của FVDP (kinh tế, kỹ thuật…) không được dùng: kiểm tra thủ công cho thấy khoảng một phần tám thuật ngữ sai hoặc đáng ngờ. Xem [docs/BUILD.md](docs/BUILD.md).
 
 ## Nguồn và giấy phép
 
@@ -110,7 +119,8 @@ wordfreq không phân biệt chữ hoa và bỏ qua ký hiệu, nên chỉ cách
 | [CMUdict](https://github.com/cmusphinx/cmudict) | BSD-2-Clause | IPA Mỹ cho dạng biến đổi và từ phái sinh (chỉ khi Wiktionary xác nhận) |
 | [Open English WordNet 2025](https://github.com/globalwordnet/english-wordnet) | CC BY 4.0 | họ từ, xác nhận từ đồng nghĩa |
 | [FineWiki](https://huggingface.co/datasets/HuggingFaceFW/finewiki) (Wikipedia tiếng Anh) | CC BY-SA 4.0 / GFDL | kết hợp từ và câu ví dụ, cách viết hoa thông dụng |
-| [FineWeb-Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu) | ODC-By 1.0 | kết hợp từ (kho thứ hai, độc lập), cách viết hoa thông dụng |
+| [FineWeb-Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu) | ODC-By 1.0 | kết hợp từ (kho thứ hai, độc lập), cách viết hoa thông dụng, tần suất cụm từ |
+| Claude (Anthropic), viết dựa trên các nguồn trên | phát hành cùng bộ dữ liệu | phần nghĩa thông dụng (gắn nhãn AI), việc sắp lại nghĩa FVDP, phần lớn khóa của EVE-VA. Lưu riêng trong `sources/ai/` |
 
 **Mã nguồn:** các script dựng và tài liệu theo giấy phép MIT (xem [LICENSE](LICENSE)).
 
@@ -118,7 +128,8 @@ wordfreq không phân biệt chữ hoa và bỏ qua ký hiệu, nên chỉ cách
 
 ## Hạn chế đã biết
 - FVDP có từ những năm 2000. Một số nghĩa đã cũ, và một phần văn bản nguồn bị hỏng: hai đoạn mất ba chữ cái (được khôi phục khi chắc chắn, nếu không thì bỏ), một số dòng bị cắt hoặc lỗi (đã bỏ). Phiên âm của FVDP hoàn toàn không được dùng: khoảng một phần năm số mẫu kiểm tra bị sai hoặc lỗi, nên từ nào không có phiên âm từ Wiktionary hay CMUdict (đã xác nhận) thì để trống.
-- Một số từ cốt lõi chưa có nghĩa tiếng Việt vì FVDP ra đời trước chúng hoặc chỉ ghi chúng dưới từ gốc (*burger*, *lifestyle*, *strongly*, *teaspoon*): 197 từ CEFR. Những từ này được để trống chứ không gán một bản dịch tự đặt.
+- Phần nghĩa thông dụng do AI viết nên có thể sai. Tỉ lệ sai đo được thấp (0,2% khi Opus đọc lại toàn bộ từ CEFR, 0 trong 114 nghĩa của mẫu Codex), nhưng khoảng 11–14% nghĩa được chấm là "chưa hay": hiểu được nhưng cách dịch hoặc câu ví dụ chưa tự nhiên (*travesty of justice*: "trò hề công lý"). Phần này chỉ có trên 22.067 từ và cụm từ cốt lõi; dạng biến đổi (*went*, *edges*) dùng phần của từ gốc, còn tên riêng và ký hiệu không có. Các từ tier 1 không có trong danh sách CEFR được viết bằng Sonnet và chưa được đọc lại toàn bộ như từ CEFR.
+- Mọi từ CEFR giờ đều có nghĩa tiếng Việt, kể cả 197 từ mà FVDP không có (*burger*, *lifestyle*, *strongly*, *teaspoon*), nhưng với những từ này nghĩa tiếng Việt chỉ đến từ phần AI.
 - Khi nghĩa tiếng Việt của FVDP không có căn cứ để gắn vào một từ nguyên cụ thể của Wiktionary, nó đứng thành một khối riêng, không có định nghĩa tiếng Anh bên cạnh (khối danh từ đầu tiên của *lead*).
 - CEFR chỉ phủ khoảng 8,8 nghìn mục từ. Các từ ngoài danh sách không được ước lượng cấp độ.
 - Danh sách nghĩa của Wiktionary rất đầy đủ. Bản lite hiện 8 nghĩa đầu cho mỗi từ loại, bỏ nghĩa cổ/lỗi thời khi đã có nghĩa thông dụng, và ghi "+N more senses".
