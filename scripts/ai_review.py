@@ -15,6 +15,8 @@ import random
 import subprocess
 import sys
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections import Counter
 from pathlib import Path
 
@@ -39,9 +41,15 @@ SCHEMA = {
 
 
 def review_claude(prompt: str, model: str) -> list[dict]:
-    r = subprocess.run(["claude", "-p", "--model", model, "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-                        "--output-format", "json", "--json-schema", json.dumps(SCHEMA)],
-                       input=prompt, capture_output=True, text=True, timeout=1800, cwd="/tmp")
+    while True:
+        r = subprocess.run(["claude", "-p", "--model", model, "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+                            "--output-format", "json", "--json-schema", json.dumps(SCHEMA)],
+                           input=prompt, capture_output=True, text=True, timeout=1800, cwd="/tmp")
+        if "usage_limit_reached" in r.stdout or "rate_limit_error" in r.stdout:
+            print("  usage limit reached; waiting 10 min", file=sys.stderr)
+            time.sleep(600)
+            continue
+        break
     if r.returncode:
         raise RuntimeError(r.stderr[-800:] or r.stdout[-800:])
     res = json.loads(r.stdout)
@@ -80,13 +88,34 @@ def main():
     rows = [json.loads(l) for l in open(a.learner, encoding="utf-8") if l.strip()]
     random.seed(a.seed)
     sample = random.sample(rows, min(a.n, len(rows)))
-    allrev = []
-    from concurrent.futures import ThreadPoolExecutor
-    chunks = [sample[i:i + a.batch] for i in range(0, len(sample), a.batch)]
-    with ThreadPoolExecutor(a.jobs) as pool:
-        for n, got in enumerate(pool.map(lambda c: review(c, a.engine), chunks), 1):
+    # each finished batch is kept in OUT.jsonl, so a stopped run resumes where it was
+    part = Path(a.out + "l") if a.out.endswith(".json") else Path(a.out + ".jsonl")
+    allrev, done = [], set()
+    if part.exists():
+        for l in part.open(encoding="utf-8"):
+            if l.strip():
+                x = json.loads(l)
+                done.add(x["word"])
+                allrev += x["reviews"]
+    todo = [r for r in sample if r["headword"] not in done]
+    chunks = [todo[i:i + a.batch] for i in range(0, len(todo), a.batch)]
+    n = len(sample) - len(todo)
+    with ThreadPoolExecutor(a.jobs) as pool, part.open("a", encoding="utf-8") as f:
+        futs = {pool.submit(review, c, a.engine): c for c in chunks}
+        for fu in as_completed(futs):
+            c = futs[fu]
+            try:
+                got = fu.result()
+            except Exception as ex:  # one failed call must not lose the rest; a rerun retries it
+                print(f"  batch failed: {str(ex)[:200]}", file=sys.stderr)
+                continue
+            for r in c:
+                mine = [x for x in got if x["id"].rsplit("#", 1)[0] == r["headword"]]
+                f.write(json.dumps({"word": r["headword"], "reviews": mine}, ensure_ascii=False) + "\n")
+            f.flush()
             allrev += got
-            print(f"  {min(n * a.batch, len(sample))}/{len(sample)} words reviewed", file=sys.stderr)
+            n += len(c)
+            print(f"  {n}/{len(sample)} words reviewed", file=sys.stderr)
     Path(a.out).write_text(json.dumps(allrev, ensure_ascii=False, indent=1))
     c = Counter(x["verdict"] for x in allrev)
     tot = sum(c.values())
