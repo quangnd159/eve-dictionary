@@ -339,9 +339,13 @@ def group_case_variants(out: list[dict], counts: dict) -> int:
     groups = defaultdict(list)
     for e in out:
         groups[e["headword"].lower()].append(e)
+    spellings = defaultdict(int)
+    for w, c in counts.items():
+        spellings[w.lower()] += c
     n = 0
     for es in groups.values():
         if len(es) < 2:
+            borrowed_frequency(es[0], counts, spellings)
             continue
         usage = {e["headword"]: counts.get(e["headword"], 0) for e in es}
         if sum(usage.values()) < 20:
@@ -364,6 +368,23 @@ def group_case_variants(out: list[dict], counts: dict) -> int:
             e["frequency"] = {"zipf": 0.0, "band": None, "note": f"case variant of {main}, which holds the frequency"}
         n += 1
     return n
+
+
+def borrowed_frequency(e: dict, counts: dict, spellings: dict) -> None:
+    """A word alone in its case group can still carry another spelling's frequency when EVE lacks that spelling: nyc
+    (texting for "nice") had NYC's 4.05 and was a core word, laval and tattersall had their places' and surnames'.
+    When the corpora show this spelling is at most 5% of 20 or more mid-sentence uses, wordfreq's figure is scaled
+    to its share (cad: 41 of 1,603, 3.41 -> 1.82), or dropped if it has none. CEFR words keep theirs. 2,424 entries."""
+    w = e["headword"]
+    tot, own = spellings.get(w.lower(), 0), counts.get(w, 0)
+    z = e["frequency"]["zipf"]
+    if " " in w or e.get("cefr") or not z or tot < 20 or own / tot > 0.05:
+        return
+    if own:
+        z = round(z + math.log10(own / tot), 2)
+        e["frequency"] = {"zipf": z, "band": freq_band(z), "note": f"scaled to this spelling's share of uses ({own} of {tot})"}
+    else:
+        e["frequency"] = {"zipf": 0.0, "band": None, "note": f"the corpora use only other spellings ({tot} uses)"}
 
 
 FUNCTION = set("a an the to of in on at by for from with as or and but if so than that this these those his her its "
