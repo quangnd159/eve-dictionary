@@ -199,7 +199,9 @@ def digest_parts(lemma: dict, p: Profile, label: str | None = None, pos: set | N
     want = pos or set().union(*[LABEL_POS.get(x, set()) for x in (label or "").split(" / ")])
     ls = learner_for(lemma, want)
     if ls:
-        vi, en = "; ".join(dict.fromkeys(s["vi"] for s in ls[:2])), ls[0]["def"]
+        # went: "đi; đi đến" and "đi; rời đi" read "đi; đi đến; rời đi", each term once
+        vi = "; ".join(dict.fromkeys(t.strip() for s in ls[:2] for t in s["vi"].split(";") if t.strip()))
+        en = ls[0]["def"]
         if not p.rich:
             vi = vi if len(vi) <= 90 else vi[:88].rsplit(" ", 1)[0] + "…"
         return vi, en
@@ -261,7 +263,11 @@ def digest_parts(lemma: dict, p: Profile, label: str | None = None, pos: set | N
         ens = [x["gloss"] for us in per_ety for x in us if vi_terms(x.get("vi") or []) & main][:1] or \
             [x["gloss"] for us in per_ety for x in us[:3]
              if back_translates(x["gloss"], vis[:1], lookup, lemma.get("headword", ""))][:1]
-    vi = "; ".join(vis[:3])
+    # FVDP repeats a meaning across groups, sometimes behind a label: databus "(Tech) mẫu tuyến dữ liệu", "mẫu tuyến dữ liệu"
+    once: dict[str, str] = {}
+    for v in vis:
+        once.setdefault(re.sub(r"^\([^)]*\)\s*", "", v), v)
+    vi = "; ".join(list(once.values())[:3])
     en = ens[0] if ens else ""
     if not p.rich:
         vi = vi if len(vi) <= 90 else vi[:88].rsplit(" ", 1)[0] + "…"
@@ -316,7 +322,11 @@ INFLECTION_TAGS = {"plural", "past", "participle", "gerund", "present", "third-p
 
 
 def _vi_meanings(e: dict) -> list[str]:
-    return [m["vi"] for b in e.get("pos") or [] for g in b.get("vi") or [] for m in g["meanings"]]
+    """FVDP's meanings of an entry, including those the learner layer moved onto English senses (take's "bắt,
+    chiếm" now sits on its sense "to seize") or set aside (vi_other), so taken's copy of them is recognised."""
+    out = [m["vi"] for b in e.get("pos") or [] for g in b.get("vi") or [] for m in g["meanings"]]
+    out += [v for b in e.get("pos") or [] for s in b.get("senses") or [] for v in s.get("vi") or []]
+    return out + [v for b in e.get("pos") or [] for v in b.get("vi_other") or []]
 
 
 def prominent(e: dict, lookup) -> bool:

@@ -24,7 +24,7 @@ Mọi phần bổ sung đều được lọc độ chính xác trước. Quy t�
 
 ## Tải về
 
-Bản dựng sẵn có ở [trang Releases](https://github.com/quangnd159/eve-dictionary/releases/latest): `EVE-stardict.zip` (GoldenDict, KOReader và các ứng dụng đọc trên máy tính), `EVE-stardict-lite.zip` (CrossInk / CrossPoint) và `eve.jsonl.gz` (toàn bộ dữ liệu, để làm định dạng khác). Mỗi file zip có hai thư mục: `EVE` (Anh–Anh–Việt) và `EVE-VA` (Việt–Anh).
+Bản dựng sẵn có ở [trang Releases](https://github.com/quangnd159/eve-dictionary/releases/latest): `EVE-stardict.zip` (GoldenDict, KOReader và các ứng dụng đọc trên máy tính), `EVE-stardict-lite.zip` (CrossInk / CrossPoint), `EVE-licorice.zip` và `EVE-VA-licorice.zip` (phần mềm gốc Licorice của Xteink) và `eve.jsonl.gz` (toàn bộ dữ liệu, để làm định dạng khác). Hai file zip đầu có hai thư mục: `EVE` (Anh–Anh–Việt) và `EVE-VA` (Việt–Anh). Mỗi file zip cho Licorice có một thư mục.
 
 ## Các bản dựng
 
@@ -32,6 +32,7 @@ Bản dựng sẵn có ở [trang Releases](https://github.com/quangnd159/eve-di
 |---|---|---|---|
 | StarDict đầy đủ: GoldenDict, GoldenDict-ng, KOReader… | `dist/stardict/EVE/`, `dist/stardict/EVE-VA/` (zip: `EVE-stardict.zip`) | 133 MB + 8 MB (zip 135 MB) | 683 nghìn mục từ, `.syn` với 528 nghìn dạng biến đổi, nén dictzip, HTML trình bày sẵn (style nội tuyến, không ảnh hưởng từ điển khác), liên kết chéo bấm được |
 | StarDict lite: CrossInk / CrossPoint Reader và máy đọc nhỏ khác | `dist/stardict-lite/EVE/`, `dist/stardict-lite/EVE-VA/` (zip: `EVE-stardict-lite.zip`) | 257 MB + 23 MB (zip 70 MB) | 659 nghìn mục + 552 nghìn dòng chỉ mục cho dạng biến đổi và cách viết khác, mở thẳng mục của từ gốc; `.dict` không nén; có sẵn `.oft`/`.cspt` để tra nhanh; bố cục cho màn hình e-ink dựa trên những gì CrossInk hiển thị được (tiêu đề đậm/gạch chân, nghĩa tiếng Anh đánh số, nghĩa tiếng Việt gạch đầu dòng, ví dụ thụt lề) |
+| StarDict cho phần mềm gốc của Xteink (XTOS Licorice, X4 Pro), qua ứng dụng nhỏ Dictionary | `dist/stardict-licorice/EVE/`, `dist/stardict-licorice/EVE-VA/` (zip: `EVE-licorice.zip`, `EVE-VA-licorice.zip`) | 91 MB + 23 MB (zip 28 + 5 MB) | 304 nghìn từ, mỗi mục là chữ thường, tối đa 1.500 ký tự: phần nghĩa thông dụng đứng đầu, mục dài bỏ bớt nghĩa đầy đủ và ví dụ trước. Dạng biến đổi (*went*, *cats*) ghi là dạng gì của từ nào, kèm nghĩa chính. Không có từ hiếm chỉ có định nghĩa tiếng Anh. Chuyển thành 385 + 69 file của ứng dụng (ứng dụng chứa được 512) |
 | Dữ liệu gốc | `dataset/eve.jsonl.gz`, `dataset/eve.sqlite` | 100 MB / 632 MB | Nguồn cho mọi bản xuất. Xem [docs/SCHEMA.md](docs/SCHEMA.md) |
 
 Thư mục lite chiếm nhiều dung lượng hơn bản đầy đủ dù ít nội dung hơn. Bản đầy đủ nén các mục bằng dictzip. Bản lite để nguyên không nén, để máy đọc lấy thẳng một mục từ thẻ nhớ mà không phải giải nén trong bộ nhớ nhỏ của máy. Bản lite còn lưu thêm một bản sao mục của từ gốc cho khoảng 9.000 dạng biến đổi có nghĩa riêng (*taken*, *disgusting*), vì CrossInk không mở được liên kết. Văn bản không nén thì nén zip rất tốt, nên file tải về của bản lite vẫn nhỏ hơn: khoảng 70 MB so với 135 MB.
@@ -46,6 +47,14 @@ Thư mục lite chiếm nhiều dung lượng hơn bản đầy đủ dù ít n�
 3. **Muốn thấy đúng ký hiệu phiên âm, hãy cài phông từ điển trên thẻ nhớ.** Phông có sẵn hiển thị được tiếng Việt nhưng không có ký hiệu IPA (ə, ʃ, ŋ, ˈ…), nên CrossInk thay bằng chữ gần giống (ʃ → sh, ə → e). Tải một phông có ký hiệu phiên âm ở [Inky → Downloads](https://inky.crossink.dev/#downloads), giải nén vào `/.fonts/`, rồi chọn trong **Settings → Reader → Font Options** (phông từ điển).
 
 Bản lite đã có sẵn các file `.oft`/`.cspt` mà `dictionary_tools.py prep` của CrossInk (hoặc Inky) sẽ tạo, nên tra nhanh ngay từ lần đầu. CrossPoint bản gốc từ 1.5 trở lên cũng đọc được StarDict và hẳn sẽ nhận thư mục này, nhưng mới chỉ được thử bằng công cụ của CrossInk.
+
+### Cài trên phần mềm gốc của Xteink (XTOS Licorice, X4 Pro)
+Licorice tra từ qua [ứng dụng nhỏ Dictionary](https://github.com/omer-faruq-xteink/touch-licorice-apps). Ứng dụng đọc định dạng riêng, không đọc thẳng StarDict.
+1. Cài ứng dụng Dictionary (`dict.xtapp`).
+2. Đưa `EVE-licorice.zip` (và `EVE-VA-licorice.zip`) cho [trang chuyển đổi](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/dictionary/) của ứng dụng, hoặc chạy `stardict2shards.py EVE out --prefix eve` và `stardict2shards.py EVE-VA out --prefix eveva`.
+3. Ở chế độ USB, chép mọi file trong thư mục kết quả vào `XTApps/dict/files/` trên thẻ nhớ. Đừng gỡ ứng dụng: máy xoá luôn thư mục này khi gỡ.
+
+Ứng dụng chỉ hiện chữ thường, cắt mỗi mục ở 1.500 ký tự, và thư mục của nó chứa được 512 file khoảng 200 KB. Vì vậy bản này viết mỗi mục cho vừa (xem `LICORICE` trong [docs/BUILD.md](docs/BUILD.md)), và có tên ngắn **EVE Anh-Việt** / **EVE Việt-Anh** để hiện đủ trên thanh tiêu đề của ứng dụng.
 
 ## Tự dựng lại
 
@@ -66,7 +75,9 @@ sources/ ──parse_*.py, colloc_*.py──▶ build/intermediate/ ──merge.
                                                                                           │
                                                                         export_stardict.py + render.py profiles
                                                                                           ├─▶ dist/stardict/       (RICH)
-                                                                                          └─▶ dist/stardict-lite/  (LEAN)
+                                                                                          ├─▶ dist/stardict-lite/  (LEAN)
+                                                                        export_licorice.py + render_plain.py
+                                                                                          └─▶ dist/stardict-licorice/  (LICORICE)
 ```
 
 - `parse_fvdp.py`: đọc định dạng StarDict của OVDP Anh-Việt (`@ * - = !`), bỏ dòng hỏng, gộp các mục trùng

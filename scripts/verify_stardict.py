@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import html as htmllib
 import random
 import re
 import struct
@@ -65,6 +66,64 @@ def check_case_groups(rows, read) -> list[str]:
         html = read(*pos[w]).decode("utf-8") if w in pos else ""
         errors += [f"{w}: {t!r} still shown" for t in texts if t in html]
     return errors
+
+
+# Licorice (Xteink Dictionary mini app): its converter (stardict2shards.py, MIT, omer-faruq-xteink/touch-licorice-apps)
+# turns each article into text, cuts it at 1,500 characters and packs ~200 KB files, 512 to the app's folder
+LICORICE_MAX_CHARS, LICORICE_SHARD = 1500, 200 * 1024
+LICORICE_MAX_SHARDS = {"en": 400, "va": 80}
+LICORICE_TITLE_BYTES = 16  # the app's title bar cuts the name there, by bytes
+LICORICE_CONTAINS = {"went": ["past of go", "đi"], "cats": ["plural of cat"], "bank": ["NGHĨA THÔNG DỤNG (AI)"],
+                     "lead": ["/lɛd/", "/ˈliːd/"]}
+LICORICE_NOT = {"taken": ["cầm, nắm, giữ"], "went": ["đi; đi đến; đi"]}  # take's meanings copied by FVDP; a repeat
+_BLOCK_CLOSE = re.compile(r"</(p|div|li|h[1-6]|blockquote|tr|dd|dt)\s*>|<br\s*/?>", re.I)
+
+
+def licorice_text(article: str) -> str:
+    """The article as the converter's html_to_text leaves it."""
+    s = _BLOCK_CLOSE.sub("\n", article)
+    s = re.sub(r"<(li)\b[^>]*>", "• ", s, flags=re.I)
+    s = htmllib.unescape(re.sub(r"<[^>]+>", "", s)).replace("\u00a0", " ")
+    s = re.sub(r"[ \t]+", " ", s)
+    return re.sub(r" *\n+ *", "\n", s).strip()
+
+
+def check_licorice(meta, rows, read) -> list[str]:
+    errors, texts = [], {}
+    shards, cur = 0, 0
+    for w, o, s in rows:
+        t = texts[w] = licorice_text(read(o, s).decode("utf-8"))
+        if len(t) > LICORICE_MAX_CHARS:
+            errors.append(f"{w}: {len(t)} characters, the converter cuts at {LICORICE_MAX_CHARS}")
+        line = len(w.encode()) + 2 + len(t.replace("\\", "\\\\").replace("\n", "\\n").encode())
+        if cur and cur + line > LICORICE_SHARD:
+            shards, cur = shards + 1, 0
+        cur += line
+    shards += bool(cur)
+    limit = LICORICE_MAX_SHARDS["va" if is_va(meta) else "en"]
+    if len(meta["bookname"].encode()) > LICORICE_TITLE_BYTES:
+        errors.append(f"name {meta['bookname']!r} is cut mid-letter in the app's title bar")
+    if shards > limit:
+        errors.append(f"{shards} shards, more than {limit}: with the other dictionary it no longer fits the app's 512 files")
+    lower = [w.lower() for w, _, _ in rows]
+    if len(set(lower)) != len(lower):
+        errors.append("rows that differ only in case: the app finds them as one word")
+    if not is_va(meta):
+        for w, want in LICORICE_CONTAINS.items():
+            errors += [f"{w}: {x!r} missing" for x in want if x not in texts.get(w, "")]
+        for w, bad in LICORICE_NOT.items():
+            errors += [f"{w}: {x!r} still shown" for x in bad if x in texts.get(w, "")]
+        for w in LEARNER_WORDS:
+            if "NGHĨA THÔNG DỤNG (AI)" not in texts.get(w, ""):
+                errors.append(f"{w}: no learner layer")
+        for w, want in MUST_CONTAIN.items():
+            errors += [f"{w}: {x!r} missing" for x in want if x not in texts.get(w, "")]
+    print(f"  licorice: ~{shards} shards of 200 KB, longest article {max(map(len, texts.values()))} characters")
+    return errors[:20]
+
+
+def is_va(meta) -> bool:
+    return bool(re.search(r"Việt[ -]Anh", meta["bookname"]))
 
 
 def check_va_order(rows, read) -> list[str]:
@@ -184,11 +243,13 @@ def main(folder: str, words: list[str]):
         if not html or "<" not in html:
             errors.append(f"bad article for {w!r}")
             break
-    if "Anh Anh" in meta["bookname"]:  # the English–Vietnamese dictionary, not the Việt–Anh index
+    if is_va(meta):
+        errors += check_va_order(rows, read)
+    if "licorice" in str(folder):  # one row per word, no case groups (see export_licorice)
+        errors += check_licorice(meta, rows, read)
+    elif not is_va(meta):
         errors += check_case_groups(rows, read)
         errors += check_learner(rows, read)
-    else:
-        errors += check_va_order(rows, read)
     print(f"{meta['bookname']}: {len(rows):,} idx rows, {len(syn):,} syn; {'OK' if not errors else errors}")
     pos = {w: (o, s) for w, o, s in reversed(rows)}
     synmap = {a: rows[i][0] for a, i in syn}

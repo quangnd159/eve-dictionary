@@ -24,7 +24,7 @@ Every addition is filtered for correctness first. The rules and measured accurac
 
 ## Download
 
-Ready-to-use builds are on the [Releases page](https://github.com/quangnd159/eve-dictionary/releases/latest): `EVE-stardict.zip` (GoldenDict, KOReader and other desktop readers), `EVE-stardict-lite.zip` (CrossInk / CrossPoint) and `eve.jsonl.gz` (the full dataset, for building other formats). Each zip holds two folders: `EVE` (English–English–Vietnamese) and `EVE-VA` (Vietnamese–English).
+Ready-to-use builds are on the [Releases page](https://github.com/quangnd159/eve-dictionary/releases/latest): `EVE-stardict.zip` (GoldenDict, KOReader and other desktop readers), `EVE-stardict-lite.zip` (CrossInk / CrossPoint), `EVE-licorice.zip` and `EVE-VA-licorice.zip` (Xteink's stock Licorice firmware) and `eve.jsonl.gz` (the full dataset, for building other formats). The first two zips hold two folders each: `EVE` (English–English–Vietnamese) and `EVE-VA` (Vietnamese–English). The Licorice zips hold one each.
 
 ## Outputs
 
@@ -32,6 +32,7 @@ Ready-to-use builds are on the [Releases page](https://github.com/quangnd159/eve
 |---|---|---|---|
 | StarDict (full): GoldenDict, GoldenDict-ng, KOReader… | `dist/stardict/EVE/`, `dist/stardict/EVE-VA/` (zip: `EVE-stardict.zip`) | 133 MB + 8 MB (zip 135 MB) | 683k headwords, `.syn` with 528k inflected forms, dictzip, typeset HTML (inline styles, so it never affects other dictionaries), clickable cross-links |
 | StarDict lite: CrossInk / CrossPoint Reader and other small e-readers | `dist/stardict-lite/EVE/`, `dist/stardict-lite/EVE-VA/` (zip: `EVE-stardict-lite.zip`) | 257 MB + 23 MB (zip 70 MB) | 659k articles + 552k index rows for inflected forms and other spellings that open the lemma's article, uncompressed `.dict`, pre-built `.oft`/`.cspt` accelerators, e-ink layout built from what CrossInk renders (bold/underlined headings, numbered English senses, bulleted Vietnamese, indented examples) |
+| StarDict for Xteink's stock firmware (XTOS Licorice, X4 Pro), through the Dictionary mini app | `dist/stardict-licorice/EVE/`, `dist/stardict-licorice/EVE-VA/` (zips: `EVE-licorice.zip`, `EVE-VA-licorice.zip`) | 91 MB + 23 MB (zips 28 + 5 MB) | 304k words, plain-text articles of at most 1,500 characters: the learner layer first, the full senses and examples given up first when an entry is long. Inflected forms (*went*, *cats*) say what they are a form of, with the lemma's main meaning. English-only rare words are left out. Converts to 385 + 69 of the app's files (it holds 512) |
 | Canonical dataset | `dataset/eve.jsonl.gz`, `dataset/eve.sqlite` | 100 MB / 632 MB | Source of truth for every export. See [docs/SCHEMA.md](docs/SCHEMA.md) |
 
 The lite folder is bigger on disk than the full one even though it has less content. The full build compresses its articles with dictzip. The lite build stores them uncompressed, so the e-reader can read an article straight from the SD card without unpacking it in its small memory. It also stores a second copy of the lemma's article for about 9,000 inflected forms with meanings of their own (*taken*, *disgusting*), because CrossInk can't follow links. Because uncompressed text zips well, the lite download is still the smaller one: about 70 MB against 135 MB.
@@ -46,6 +47,14 @@ The lite folder is bigger on disk than the full one even though it has less cont
 3. **For exact IPA, install an SD-card dictionary font.** The built-in fonts cover Vietnamese but not IPA symbols (ə, ʃ, ŋ, ˈ…), so CrossInk shows ASCII lookalikes instead (ʃ → sh, ə → e). Download a font with pronunciation symbols from [Inky → Downloads](https://inky.crossink.dev/#downloads), unzip it into `/.fonts/`, then pick it under **Settings → Reader → Font Options** (dictionary font).
 
 The lite build already contains the `.oft`/`.cspt` files that CrossInk's `dictionary_tools.py prep` (or Inky) would generate, so lookups are fast from the first use. Upstream CrossPoint 1.5+ also reads StarDict and should accept the same folder, but only the CrossInk tooling has been used to test it.
+
+### Install on Xteink's stock firmware (XTOS Licorice, X4 Pro)
+Licorice looks words up through the [Dictionary mini app](https://github.com/omer-faruq-xteink/touch-licorice-apps), which reads its own text format, not StarDict directly.
+1. Install the Dictionary app (`dict.xtapp`).
+2. Give `EVE-licorice.zip` (and `EVE-VA-licorice.zip`) to the app's [converter page](https://omer-faruq-xteink.github.io/touch-licorice-apps/tools/dictionary/), or run its `stardict2shards.py EVE out --prefix eve` and `stardict2shards.py EVE-VA out --prefix eveva`.
+3. In USB mode, copy everything in the output into `XTApps/dict/files/` on the card. Never uninstall the app: the firmware deletes that folder with it.
+
+The app shows plain text and cuts each entry at 1,500 characters, and its folder holds 512 files of about 200 KB. So this build writes every entry to fit (see `LICORICE` in [docs/BUILD.md](docs/BUILD.md)), and is named **EVE Anh-Việt** / **EVE Việt-Anh**, short enough for the app's title bar.
 
 ## Rebuild
 
@@ -66,7 +75,9 @@ sources/ ──parse_*.py, colloc_*.py──▶ build/intermediate/ ──merge.
                                                                                           │
                                                                         export_stardict.py + render.py profiles
                                                                                           ├─▶ dist/stardict/       (RICH)
-                                                                                          └─▶ dist/stardict-lite/  (LEAN)
+                                                                                          ├─▶ dist/stardict-lite/  (LEAN)
+                                                                        export_licorice.py + render_plain.py
+                                                                                          └─▶ dist/stardict-licorice/  (LICORICE)
 ```
 
 - `parse_fvdp.py`: parses the OVDP Anh-Việt StarDict markup (`@ * - = !`), drops corrupted lines and merges duplicate headwords

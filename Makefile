@@ -20,8 +20,8 @@ COLLOC_WORDS ?= 35000000
 WIKI_PKL := $(foreach s,$(WIKI_SHARDS),build/colloc/finewiki-finewiki-en-$(s).pkl)
 WEB_PKL  := $(foreach s,$(WEB_SHARDS),build/colloc/fineweb-edu-fineweb-edu-$(s).pkl)
 
-.PHONY: all fetch dataset collocations stardict stardict-lite verify zip clean
-all: stardict stardict-lite verify zip
+.PHONY: all fetch dataset collocations stardict stardict-lite stardict-licorice verify zip clean
+all: stardict stardict-lite stardict-licorice verify zip
 
 .venv/bin/python:
 	$(PYTHON) -m venv .venv && .venv/bin/pip install -q -r requirements.txt
@@ -98,15 +98,25 @@ stardict-lite: dataset/eve.sqlite scripts/render.py scripts/stardict.py scripts/
 	  && python3 "$(CROSSINK_TOOLS)" prep dist/stardict-lite/EVE-VA; \
 	 else echo "CrossInk dictionary_tools.py not found; skipping prep (set CROSSINK_TOOLS=...)"; fi
 
+# Xteink stock firmware (XTOS Licorice), through the Dictionary mini app's converter: plain text, 1,500 characters
+stardict-licorice: dataset/eve.sqlite scripts/render.py scripts/render_plain.py scripts/stardict.py scripts/export_licorice.py scripts/export_reverse.py
+	$(PY) scripts/export_licorice.py
+	$(PY) scripts/export_reverse.py stardict-licorice
+
 verify:
 	$(PY) scripts/verify_stardict.py dist/stardict/EVE
 	$(PY) scripts/verify_stardict.py dist/stardict-lite/EVE
 	$(PY) scripts/verify_stardict.py dist/stardict/EVE-VA
 	$(PY) scripts/verify_stardict.py dist/stardict-lite/EVE-VA
+	$(PY) scripts/verify_stardict.py dist/stardict-licorice/EVE
+	$(PY) scripts/verify_stardict.py dist/stardict-licorice/EVE-VA
 
 zip:
 	cd dist/stardict && rm -f EVE-stardict.zip && zip -qr EVE-stardict.zip EVE EVE-VA
 	cd dist/stardict-lite && rm -f EVE-stardict-lite.zip && zip -qr EVE-stardict-lite.zip EVE EVE-VA
+	cp docs/licorice-README.txt dist/stardict-licorice/README.txt
+	cd dist/stardict-licorice && rm -f EVE-licorice.zip EVE-VA-licorice.zip \
+	  && zip -qr EVE-licorice.zip EVE README.txt && zip -qr EVE-VA-licorice.zip EVE-VA README.txt
 
 clean:
 	rm -rf build dataset dist

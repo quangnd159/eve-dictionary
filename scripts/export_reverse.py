@@ -2,6 +2,8 @@
 
     python scripts/export_reverse.py stardict        -> dist/stardict/EVE-VA/       (rich HTML, dictzip)
     python scripts/export_reverse.py stardict-lite   -> dist/stardict-lite/EVE-VA/  (CrossInk markup, plain .dict)
+    python scripts/export_reverse.py stardict-licorice -> dist/stardict-licorice/EVE-VA/  (Xteink Dictionary app:
+                                                        whole words up to 1,500 characters of text, see render_plain)
 
 Keys are the Vietnamese equivalents of two sources, both short terms rather than explanations:
   - the learner layer (AI): each sense's "vi", split at ";", with hints in parentheses left out of the key
@@ -23,6 +25,7 @@ from collections import defaultdict
 
 from common import DATASET, DIST, VI_POS_LABEL
 from render import ACCENT, LINK, MUTED, VI, ai_pill, badge, esc, sp
+from render_plain import MAX_CHARS
 from stardict import write_stardict
 
 MAX_WORDS = 20
@@ -37,6 +40,8 @@ DESCRIPTION = (
 TARGETS = {
     "stardict": dict(rich=True, folder="stardict/EVE-VA", compress=True),
     "stardict-lite": dict(rich=False, folder="stardict-lite/EVE-VA", compress=False),
+    "stardict-licorice": dict(rich=False, folder="stardict-licorice/EVE-VA", compress=False, budget=MAX_CHARS,
+                              bookname="EVE Việt-Anh"),  # whole in the app's 16-byte title bar (export_licorice)
 }
 
 
@@ -90,10 +95,18 @@ def collect(con) -> dict:
     return index
 
 
-def article(key: str, lines: list, rich: bool) -> str:
+def article(key: str, lines: list, rich: bool, budget: int | None = None) -> str:
     lines = sorted(lines)[:MAX_WORDS]
-    out = []
-    for _, w, pos, lvl, en, vi, ai in lines:
+    out, used = [], -1
+    for n, (_, w, pos, lvl, en, vi, ai) in enumerate(lines):
+        if budget:
+            # the Licorice converter cuts an article's text at the budget: keep whole words, then say what is left
+            text = len(f"{w} {pos}" + (f" · {lvl}" if lvl else "") + (" (AI)" if ai else "")) + len(vi) + len(en) + 3
+            left = len(lines) - n
+            if used + text + (len(f"+{left - 1} more") + 1 if left > 1 else 0) > budget:
+                out.append(f"<div>+{left} more</div>")
+                break
+            used += text
         if rich:
             head = f'<a href="bword://{esc(w)}" style="color:{LINK};text-decoration:none;font-weight:700">{esc(w)}</a>'
             head += " " + sp(esc(pos), f"color:{ACCENT};font-style:italic;font-size:.92em")
@@ -113,11 +126,22 @@ def main(target: str):
     t = TARGETS[target]
     con = sqlite3.connect(DATASET / "eve.sqlite")
     index = collect(con)
+    if t.get("budget"):
+        # the Xteink app matches without case: "miền Nam" and "miền nam" become one key, the spelling with fewer
+        # capitals ("Việt Nam", alone, stays as it is)
+        merged: dict[str, dict] = {}
+        first: dict[str, str] = {}
+        for k in sorted(index, key=lambda k: (k.lower(), sum(c.isupper() for c in k), k)):
+            into = merged.setdefault(first.setdefault(k.lower(), k), {})
+            for w, line in index[k].items():
+                if w not in into or line < into[w]:
+                    into[w] = line
+        index = merged
     out = DIST / t["folder"]
     for old in out.glob("eve-va.*"):
         old.unlink()
-    arts = ((k, article(k, list(v.values()), t["rich"])) for k, v in sorted(index.items()))
-    stats = write_stardict(out, "eve-va", arts, bookname="EVE - từ điển Việt Anh",
+    arts = ((k, article(k, list(v.values()), t["rich"], t.get("budget"))) for k, v in sorted(index.items()))
+    stats = write_stardict(out, "eve-va", arts, bookname=t.get("bookname", "EVE - từ điển Việt Anh"),
                            description=DESCRIPTION.format(date=time.strftime("%Y-%m-%d")),
                            author="eve-dictionary (compiled from open sources)", compress=t["compress"])
     n_ai = sum(1 for v in index.values() if any(x[6] for x in v.values()))
